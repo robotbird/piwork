@@ -39,7 +39,7 @@
     "test:projects:documents:db": "node --conditions=react-server --import tsx --test --test-force-exit tests/unit/db/project-document-queries.test.ts",
     "test:projects:documents:http": "node --import tsx tests/e2e/project-documents-http.mts",
     "test:unit": "node --conditions=react-server --import tsx --test tests/unit/ai/*.test.ts tests/unit/mcp/*.test.ts tests/unit/pi-packages/*.test.ts",
-    "test:search": "node --conditions=react-server --import tsx --test tests/unit/ai/web-search*.test.ts tests/unit/chat/web-search.test.ts tests/unit/search/favicon.test.ts tests/unit/runtime/backends/web-search.test.ts",
+    "test:search": "node --conditions=react-server --import tsx --test tests/unit/ai/web-search*.test.ts tests/unit/chat/web-search.test.ts tests/unit/search/*.test.ts tests/unit/web-access/*.test.ts tests/unit/runtime/backends/web-search.test.ts",
     "test:skills:sandbox": "tsc --noEmit --project tests/support/sandbox/skill-smoke-tsconfig.json && node --conditions=react-server --import tsx --test tests/unit/runtime/backends/sandbox-rpc.test.ts tests/unit/runtime/backends/sandbox-rpc/skills.test.ts",
     "test:skills:sandbox:smoke": "node --conditions=react-server --import tsx tests/e2e/sandbox-skill-smoke.mts",
     "test:skills:install": "node --conditions=react-server --import tsx --test tests/unit/ai/skills.test.ts tests/unit/ai/skill-install-archive.test.ts tests/unit/ai/skill-limits.test.ts tests/unit/admin/skill-installation*.test.ts",

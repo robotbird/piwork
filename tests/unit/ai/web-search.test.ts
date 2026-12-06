@@ -169,7 +169,9 @@ test("provider failures redact bodies/secrets; no retry and no bogus successful 
   }
   const empty = createSearchGateway(options(async () => json({ results: [] })));
   assert.deepEqual(await empty({ query: "news" }), {
+    channel: "tavily",
     provider: "tavily",
+    recency: "none",
     results: [],
   });
 });
@@ -268,7 +270,9 @@ test("Pi tool schema has no identity; passes signal and bounded metadata, throws
   const tool = createWebSearchTool(async (_input, signal) => {
     assert.equal(signal, controller.signal);
     return {
+      channel: "tavily",
       provider: "tavily",
+      recency: "none",
       results: [
         {
           publishedAt: null,

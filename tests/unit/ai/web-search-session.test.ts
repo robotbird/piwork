@@ -37,7 +37,9 @@ test("official AgentSession calls search in lightweight session, with no builtin
       createWebSearchTool(async () => {
         calls += 1;
         return {
+          channel: "tavily",
           provider: "tavily",
+          recency: "none",
           results: [
             {
               publishedAt: null,

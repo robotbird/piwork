@@ -1,14 +1,28 @@
 import { z } from "zod";
+import type { SearchAdapterType } from "@/lib/db/schema";
 
 // Platform-owned names deliberately do not collide with pi-web-access/web_search.
 export const WEB_SEARCH_TOOL = "platform_web_search";
 /** pi-web-access plugin tool whose text output carries search result regions. */
 export const PI_WEB_ACCESS_SEARCH_TOOL = "web_search";
+export const SEARCH_RECENCY = ["day", "week", "month", "year"] as const;
+export type SearchRecency = (typeof SEARCH_RECENCY)[number];
+
+/** Platform bounds of one search; adapters may declare stricter limits. */
+export const SEARCH_MAX_QUERY_LENGTH = 500;
+export const SEARCH_MAX_RESULTS = 8;
+export const SEARCH_DEFAULT_RESULTS = 5;
+
 export const searchInputSchema = z
   .object({
-    limit: z.number().int().min(1).max(8).default(5),
-    query: z.string().trim().min(1).max(500),
-    recency: z.enum(["day", "week", "month", "year"]).optional(),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(SEARCH_MAX_RESULTS)
+      .default(SEARCH_DEFAULT_RESULTS),
+    query: z.string().trim().min(1).max(SEARCH_MAX_QUERY_LENGTH),
+    recency: z.enum(SEARCH_RECENCY).optional(),
   })
   .strict();
 export type SearchInput = z.input<typeof searchInputSchema>;
@@ -20,8 +34,16 @@ export type SearchSource = {
   snippet: string;
 };
 export type SearchResult = SearchSource & { snippet: string };
+
+/** Time-filter semantics applied to one call; reported to the model. */
+export type AppliedRecency = "strict" | "approximate" | "unsupported" | "none";
+
 export type SearchResponse = {
-  provider: "tavily" | "deepseek";
+  /** Channel (adapter type) that served the call. */
+  channel: SearchAdapterType;
+  /** Provider that served the call, as far as the adapter can confirm it. */
+  provider: string;
+  recency: AppliedRecency;
   results: SearchResult[];
 };
 
@@ -213,7 +235,7 @@ function pluginSearchSources(result: unknown): SearchSource[] {
     if (Array.isArray(queries)) {
       for (const query of queries) {
         for (const item of Array.isArray(query?.results)
-          ? (query.results as Array<Record<string, unknown>>)
+          ? (query.results as Record<string, unknown>[])
           : []) {
           const url = publicSourceUrl(item.url);
           const title =

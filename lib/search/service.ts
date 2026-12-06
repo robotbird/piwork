@@ -1,11 +1,14 @@
 import { LocalizedError, translateMessage } from "@/lib/i18n/messages";
 import "server-only";
+import { reserveSearchAdmission } from "./limits";
 import {
   publicSourceUrl,
   type SearchInput,
   type SearchResponse,
   searchInputSchema,
 } from "./protocol";
+
+export { reserveSearchAdmission } from "./limits";
 
 type SearchEnv = Record<string, string | undefined>;
 
@@ -40,49 +43,6 @@ export function resolveSearchProvider(
 
 const MAX_RESPONSE_BYTES = 256 * 1024;
 const TIMEOUT_MS = 12_000;
-const WINDOW_MS = 60_000;
-const shared = globalThis as typeof globalThis & {
-  piworkSearchLimits?: {
-    active: number;
-    users: Map<string, { since: number; calls: number; active: number }>;
-  };
-};
-const limits = shared.piworkSearchLimits ?? { active: 0, users: new Map() };
-shared.piworkSearchLimits = limits;
-
-/** Process-local admission only, not a distributed quota/billing ledger.
- * Shared by the Tavily gateway and the sandbox host-tools web search bridge
- * (phase 2) so both paths draw from the same per-user budget. */
-export function reserveSearchAdmission(userId: string): () => void {
-  const now = Date.now();
-  for (const [id, entry] of limits.users) {
-    if (!entry.active && now - entry.since >= WINDOW_MS) {
-      limits.users.delete(id);
-    }
-  }
-  let entry = limits.users.get(userId);
-  if (!entry) {
-    if (limits.users.size >= 1000) {
-      throw new LocalizedError("runtimeMessages.searchBusy");
-    }
-    entry = { active: 0, calls: 0, since: now };
-    limits.users.set(userId, entry);
-  }
-  if (now - entry.since >= WINDOW_MS) {
-    entry.since = now;
-    entry.calls = 0;
-  }
-  if (entry.calls >= 20 || entry.active >= 2 || limits.active >= 8) {
-    throw new LocalizedError("runtimeMessages.searchRateLimit");
-  }
-  entry.calls += 1;
-  entry.active += 1;
-  limits.active += 1;
-  return () => {
-    entry.active -= 1;
-    limits.active -= 1;
-  };
-}
 
 async function boundedJson(
   response: Response,
@@ -167,7 +127,7 @@ function normalize(data: unknown, limit: number): SearchResponse {
       ];
     })
     .slice(0, limit);
-  return { provider: "tavily", results };
+  return { channel: "tavily", provider: "tavily", recency: "none", results };
 }
 
 /** DeepSeek Search API（POST /v1/tools/search）结果 → 平台检索结果。 */
@@ -215,7 +175,12 @@ function normalizeDeepseek(data: unknown, limit: number): SearchResponse {
       ];
     })
     .slice(0, limit);
-  return { provider: "deepseek", results };
+  return {
+    channel: "deepseek",
+    provider: "deepseek",
+    recency: "none",
+    results,
+  };
 }
 
 /** Per-turn gateway. Identity is bound by the host, never supplied by the model.

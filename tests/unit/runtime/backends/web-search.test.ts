@@ -21,7 +21,12 @@ test("matrix routes platform search without workspace to lightweight; LocalRpc s
     model: await getPiModel("deepseek/deepseek-flash"),
     systemPrompt: "test",
     tools: [
-      createWebSearchTool(async () => ({ provider: "tavily", results: [] })),
+      createWebSearchTool(async () => ({
+        channel: "tavily",
+        provider: "tavily",
+        recency: "none",
+        results: [],
+      })),
     ],
     workspaceDir: null,
   };
