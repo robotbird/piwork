@@ -155,32 +155,25 @@ export function createWebSearchHostTool(
   };
 }
 
-/** spec.tools closure variant: only executed if a bridged run is mis-routed
- * to an in-process backend (defense); identity bound by the route. Parameters
- * mirror lib/ai/web-tools.ts (platform tool name contract). */
-export function createWebSearchBridgeTool(
-  input: Identity & {
-    execute?: WebSearchExecutor;
-  }
-): AgentTool {
-  const execute = input.execute ?? createWebSearchExecutor();
+/**
+ * The spec.tools declaration of the bridged tool. SandboxRpc maps it by name
+ * to the host tool above; the identity and the real run id travel in the run
+ * token. It carries no executable closure: a backend that cannot bridge it
+ * rejects the spec, and a run that nevertheless reaches this declaration is
+ * told that the transport is unsupported instead of being served from a
+ * stand-in run id.
+ */
+export function createWebSearchBridgeTool(): AgentTool {
   return {
     description:
       "Search the public web for current information (host-side). Returns untrusted reference data with source links; does not browse, execute code or fetch arbitrary URLs.",
-    execute: async (_id, params) => {
-      const result = await execute({
-        chatId: input.chatId,
-        input: params,
-        model: input.model,
-        runId: `in-process:${input.chatId}`,
-        signal: new AbortController().signal,
-        userId: input.userId,
-      });
-      return {
-        content: result.content,
-        details: result.sources.length > 0 ? { sources: result.sources } : {},
-      };
-    },
+    execute: () =>
+      Promise.reject(
+        new HostToolsError(
+          "task_failed",
+          translateMessage("runtimeMessages.searchBackendUnsupported")
+        )
+      ),
     label: WEB_SEARCH_BRIDGE_TOOL_LABEL,
     name: WEB_SEARCH_HOST_TOOL_NAME,
     parameters: obj(

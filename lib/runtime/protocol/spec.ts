@@ -1,6 +1,6 @@
-import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { Api, Message, Model } from "@earendil-works/pi-ai";
 import type { Skill } from "@earendil-works/pi-coding-agent";
+import type { RuntimeTool } from "./tools";
 
 /**
  * RuntimeSpec：平台对一次 Agent Runtime 执行的完整声明（v2.0 §5.1）。
@@ -58,8 +58,9 @@ export type RuntimeSpec = {
   appendSystemPrompt: string[];
   /** 既有对话（有损重建的文本消息） */
   historyMessages: Message[];
-  /** 平台侧 AgentTool（技能工具）；deliver_file 由 backend 按 workspaceDir 注入 */
-  tools: AgentTool[];
+  /** 平台侧工具（技能工具，以及按运行绑定的 platform_web_search）；
+   * deliver_file 由 backend 按 workspaceDir 注入 */
+  tools: RuntimeTool[];
   /** Host-assembled enabled catalog references, never request JSON/Worker DTO.
    * SandboxRpc snapshots these managed directories before starting remote Pi. */
   skills?: Skill[];

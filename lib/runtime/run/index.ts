@@ -146,7 +146,8 @@ function buildInferenceOptions(): SandboxInferenceOptions | undefined {
     hostTools: createHostToolsHandler({
       // Transport/audit substrate is shared across phases; authorization,
       // budgets and failure semantics stay per-tool. Phase 1+2 surface:
-      // create_scheduled_task + platform_web_search (pi-web-access MCP).
+      // create_scheduled_task + platform_web_search (the unified search
+      // gateway on the host).
       audit: {
         record: (entry) => {
           if (entry.status === "allowed") {

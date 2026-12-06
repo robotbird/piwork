@@ -1926,7 +1926,6 @@
     "searchDisabled": "平台联网搜索未启用。",
     "searchUnconfigured": "平台联网搜索尚未配置完成，请联系管理员检查搜索设置。",
     "searchChannelDisabled": "联网搜索主通道已停用，请联系管理员检查搜索设置。",
-    "searchRoundLimit": "本轮联网搜索已达到 6 次上限。",
     "searchRunLimit": "本次运行的联网搜索已达到 {limit} 次上限。",
     "searchInvalidInput": "搜索参数无效：请提供精炼关键词（1-500 字符），可带 limit（1-8）与 recency；一次只提交一个普通关键词查询。",
     "searchQueryTooLong": "搜索关键词过长：当前搜索通道最多接受 {limit} 个字符，请精简后重试。",

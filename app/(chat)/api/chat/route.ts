@@ -38,7 +38,6 @@ import {
   invokeSkill,
   parseSkillCommand,
 } from "@/lib/ai/skills";
-import { webSearchPrompt } from "@/lib/ai/web-tools";
 import {
   publishChatMessage,
   publishChatRun,
@@ -65,7 +64,6 @@ import type { DBMessage } from "@/lib/db/schema";
 import { ChatbotError } from "@/lib/errors";
 import { LocalizedError } from "@/lib/i18n/messages";
 import { syncManagedAgentMcpConfig } from "@/lib/mcp/agent-config";
-import { pluginSearchAvailable } from "@/lib/pi-packages/runtime-flag";
 import { buildProjectSourcesContext } from "@/lib/projects/context";
 import { projectDocumentInputsEnabled } from "@/lib/projects/document-inputs";
 import { willRunSandbox } from "@/lib/runtime/backends/routing/backend";
@@ -77,19 +75,14 @@ import type {
 import { getRunManager } from "@/lib/runtime/run";
 import type { RunSubscription } from "@/lib/runtime/run/run-manager";
 import { scheduledTaskTools } from "@/lib/scheduler/service";
-import { chatWebSearchTools } from "@/lib/search/chat";
-import { webSearchEnabled } from "@/lib/search/service";
+import { assembleWebSearch } from "@/lib/search/assembly";
+import { getSearchCapability } from "@/lib/search/capability";
 import type { ChatMessage, WaitingStatusData } from "@/lib/types";
 import {
   convertToUIMessages,
   generateUUID,
   getTextFromMessage,
 } from "@/lib/utils";
-import {
-  createWebSearchBridgeTool,
-  webAccessPrompt,
-} from "@/lib/web-access/host-tool";
-import { getWebAccessService } from "@/lib/web-access/mcp-host";
 import { generateTitleFromUserMessage } from "../../actions";
 import {
   isMessageTextTooLongError,
@@ -354,11 +347,12 @@ export async function POST(request: Request) {
     const history = uiMessages.slice(0, currentUserMessageIndex);
     const { skills, diagnostics: skillDiagnostics } =
       await loadEnabledManagedProjectSkills();
-    const platformWebSearch = webSearchEnabled();
-    // 分类器的能力信号 = Tavily 平台工具或插件路线(pi-web-access 等),
-    // 任一可用即纯搜索问题可留在轻量通道;平台工具装配仍只看 Tavily 开关
-    const webSearchCapable =
-      platformWebSearch || (await pluginSearchAvailable());
+    // The unified capability view (design doc §5.1) drives classification,
+    // tool assembly and the prompt alike. Environment variables and "a search
+    // package is installed" are no longer signals; a policy that cannot be
+    // read counts as not capable.
+    const searchCapability = await getSearchCapability();
+    const webSearchCapable = searchCapability.capable;
     const classification =
       projectClassification ??
       (executionToolsEnabled()
@@ -544,13 +538,17 @@ export async function POST(request: Request) {
     const executionPrompt = workspaceDir
       ? buildExecutionSystemPrompt(workspaceDir, workspaceAttachmentFiles)
       : "";
-    // 沙箱宿主工具桥（二期）：实际会进沙箱的 run 且插件可用时，装配
-    // platform_web_search 桥接工具与提示词（轻量通道的 Tavily 闭包已含
-    // 同名工具时跳过，避免重名）。
-    const webAccessBridge =
-      willRunSandbox({ workspaceDir }) &&
-      !(platformWebSearch && !workspaceDir) &&
-      (await getWebAccessService().available());
+    // One assembly rule for every entry point (lib/search/assembly.ts): a run
+    // that goes to the sandbox gets the host tools bridge; a lightweight
+    // session and an in-process session with a workspace get the host closure.
+    const webSearch = assembleWebSearch({
+      capability: searchCapability,
+      chatId: id,
+      model: { id: auxiliaryModel.id, provider: auxiliaryModel.provider },
+      sandbox: willRunSandbox({ workspaceDir }),
+      userId: session.user.id,
+      workspaceDir,
+    });
     const historyMessages = toPiHistoryMessages(history, chatModel);
 
     const sandboxSkillCommand = Boolean(
@@ -718,11 +716,8 @@ export async function POST(request: Request) {
                 appendSystemPrompt: [
                   buildSkillsSystemPrompt(skills),
                   schedulingPrompt + new Date().toISOString(),
-                  ...(platformWebSearch && !workspaceDir
-                    ? [webSearchPrompt + new Date().toISOString()]
-                    : []),
-                  ...(webAccessBridge
-                    ? [webAccessPrompt + new Date().toISOString()]
+                  ...(webSearch
+                    ? [webSearch.prompt + new Date().toISOString()]
                     : []),
                   ...(executionPrompt ? [executionPrompt] : []),
                 ],
@@ -746,25 +741,9 @@ export async function POST(request: Request) {
                 systemPrompt: baseSystemPrompt,
                 tools: [
                   ...createSkillTools(skills),
-                  ...(platformWebSearch && !workspaceDir
-                    ? chatWebSearchTools({
-                        chatId: id,
-                        model: auxiliaryModel,
-                        userId: session.user.id,
-                      })
-                    : []),
-                  ...(webAccessBridge
-                    ? [
-                        createWebSearchBridgeTool({
-                          chatId: id,
-                          model: {
-                            id: auxiliaryModel.id,
-                            provider: auxiliaryModel.provider,
-                          },
-                          userId: session.user.id,
-                        }),
-                      ]
-                    : []),
+                  // A run-bound tool is bound by the in-process backend; the
+                  // bridge declaration is mapped to the host tool by name.
+                  ...(webSearch ? [webSearch.tool] : []),
                   ...scheduledTaskTools(session.user.id, currentUserMessage.id),
                 ],
                 virtualOrchestrator,

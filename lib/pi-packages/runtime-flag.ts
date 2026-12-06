@@ -1,6 +1,5 @@
 import "server-only";
 
-import { listPiPackages } from "@/lib/db/pi-package-queries";
 import type { PiPackageRecord } from "@/lib/db/schema";
 
 /**
@@ -53,22 +52,4 @@ export function isWebSearchPackage(
     KNOWN_WEB_SEARCH_PACKAGES.includes(record.name) ||
     isKnownSearchPackageSource(record.source)
   );
-}
-
-/**
- * Legacy "a search package with extensions is installed" signal. It says
- * nothing about credentials, access or authorization and is not a capability
- * of the platform; it only remains until every entry point reads the unified
- * capability view instead.
- */
-export async function pluginSearchAvailable(): Promise<boolean> {
-  try {
-    const records = await listPiPackages();
-    return records.some(
-      (record) =>
-        record.resourceSummary.extensions > 0 && isWebSearchPackage(record)
-    );
-  } catch {
-    return false;
-  }
 }

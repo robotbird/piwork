@@ -6,14 +6,15 @@ import { createDeliverFileTool } from "@/lib/ai/agent-tools";
 import type { StoredFile } from "@/lib/ai/file-store";
 import { createImageGenTool } from "@/lib/ai/image-tools";
 import { MANAGED_AGENT_DIR } from "@/lib/pi-packages/manager";
-import type {
-  RuntimeAck,
-  RuntimeBackend,
-  RuntimeCommand,
-  RuntimeEvent,
-  RuntimeSession,
-  RuntimeSnapshot,
-  RuntimeSpec,
+import {
+  bindRuntimeTools,
+  type RuntimeAck,
+  type RuntimeBackend,
+  type RuntimeCommand,
+  type RuntimeEvent,
+  type RuntimeSession,
+  type RuntimeSnapshot,
+  type RuntimeSpec,
 } from "../../protocol";
 import { AsyncEventQueue } from "../event-queue";
 import { PiEventNormalizer } from "../pi-event-normalizer";
@@ -55,11 +56,15 @@ export class InProcessBackend implements RuntimeBackend {
       throw new Error("runtime:project-documents:sandbox-rpc-required");
     }
     const queue = new AsyncEventQueue<RuntimeEvent>();
+    // One session is one run. Run-bound tools and run events use the same
+    // id: the one RunManager assigned, or an id of the session's own when it
+    // was opened outside RunManager. The id is never derived from the chat.
+    const boundRunId = spec.runId ?? newRunId();
     // deliver_file 的交付闭包在此收口：onDelivered 与 pi 事件走同一队列保序
     // （onDelivered 在工具 execute 内、tool_execution_end 前同步触发）。
     // Step 4 将其替换为 Artifact Gateway 调用时只改本 backend。
     const tools = [
-      ...spec.tools,
+      ...bindRuntimeTools(spec.tools, boundRunId),
       ...(spec.imageGeneration
         ? [
             createImageGenTool({
@@ -104,7 +109,13 @@ export class InProcessBackend implements RuntimeBackend {
       virtualOrchestrator: spec.virtualOrchestrator,
     });
 
-    return new InProcessRuntimeSession(dispose, session, queue);
+    return new InProcessRuntimeSession(
+      dispose,
+      session,
+      queue,
+      undefined,
+      boundRunId
+    );
   }
 }
 
@@ -134,14 +145,18 @@ export class InProcessRuntimeSession implements RuntimeSession {
   private finished = false;
   private closing: Promise<void> | undefined;
   private readonly lifecycle?: InProcessSessionLifecycle;
+  /** Run id of this session when no lifecycle provides one. */
+  private readonly sessionRunId?: string;
 
   constructor(
     dispose: () => void,
     agentSession: AgentSession,
     queue: AsyncEventQueue<RuntimeEvent>,
-    lifecycle?: InProcessSessionLifecycle
+    lifecycle?: InProcessSessionLifecycle,
+    sessionRunId?: string
   ) {
     this.lifecycle = lifecycle;
+    this.sessionRunId = sessionRunId;
     this.dispose = dispose;
     this.agentSession = agentSession;
     this.queue = queue;
@@ -176,7 +191,7 @@ export class InProcessRuntimeSession implements RuntimeSession {
         this.runInFlight = true;
         this.aborted = false;
         this.lastError = undefined;
-        const runId = this.lifecycle?.runId ?? newRunId();
+        const runId = this.lifecycle?.runId ?? this.sessionRunId ?? newRunId();
         this.queue.push({ runId, type: "run.started" });
         // 唯一 await prompt() 的位置在 backend 内；完成度由 run.* 事件表达。
         // _runAgentPrompt 的 finally 必发 agent_settled 且先于 prompt() resolve，

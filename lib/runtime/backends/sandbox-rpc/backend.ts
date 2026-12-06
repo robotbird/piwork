@@ -222,8 +222,8 @@ export class SandboxRpcBackend implements RuntimeBackend {
     // Sandbox Host Tools Bridge (phases 1+2): closure tools that cannot cross
     // the process boundary are mapped by name to an explicit sandbox-side
     // extension; identity/scopes ride the run token. See host-tools-extension.
-    // platform_web_search previously failed closed here — phase 2 bridges it
-    // to the host-side pi-web-access MCP service.
+    // platform_web_search is executed on the host by the unified search
+    // gateway; the sandbox only holds the run token.
     const bridgedTools = [
       ...new Set(
         spec.tools
@@ -406,8 +406,8 @@ export class SandboxRpcBackend implements RuntimeBackend {
         const unavailableReason = hostToolsReachable
           ? undefined
           : inference
-            ? "本次会话未装配宿主工具上下文，无法创建定时任务；请如实告知用户该能力当前不可用。"
-            : "当前部署未启用推理代理（PIWORK_INFERENCE_URL），沙箱宿主工具桥不可用，无法创建定时任务；请如实告知用户。";
+            ? "本次会话未装配宿主工具上下文，宿主代执行的技能（如创建定时任务、联网搜索）当前不可用；请如实告知用户。"
+            : "当前部署未启用推理代理（PIWORK_INFERENCE_URL），沙箱宿主工具桥不可用，宿主代执行的技能（如创建定时任务、联网搜索）无法使用；请如实告知用户。";
         if (unavailableReason) {
           console.warn(
             "[sandbox-rpc] host tools bridge unavailable; tools will report honestly:",

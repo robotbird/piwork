@@ -3,7 +3,7 @@
 import "../../support/runtime-env";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { webSearchResultText } from "@/lib/ai/web-tools";
+import { createWebSearchTool, webSearchResultText } from "@/lib/ai/web-tools";
 import { HostToolsError } from "@/lib/runtime/inference-proxy/host-tools";
 import { SEARCH_ERROR_CODES, SearchError } from "@/lib/search/errors";
 import { createSearchGateway } from "@/lib/search/gateway";
@@ -306,25 +306,25 @@ test("HostTool adapter: identity is taken from the token grant; sources go to de
   assert.equal(calls.length, 1);
 });
 
-test("the bridge tool keeps the platform tool contract and only runs if a bridged run is mis-routed", async () => {
-  const seen: Parameters<WebSearchExecutor>[0][] = [];
-  const execute: WebSearchExecutor = async (input) => {
-    seen.push(input);
-    return { content: [{ text: "ok", type: "text" }], sources: [] };
-  };
-  const tool = createWebSearchBridgeTool({
-    chatId: CHAT,
-    execute,
-    model: MODEL,
-    userId: USER,
-  });
+test("the bridge declaration keeps the platform tool contract and never searches by itself", async () => {
+  const tool = createWebSearchBridgeTool();
   assert.equal(tool.name, WEB_SEARCH_HOST_TOOL_NAME);
   assert.equal(tool.name, WEB_SEARCH_TOOL);
-  const result = await tool.execute("tc1", { limit: 3, query: "news" });
-  assert.equal((result.content[0] as { text: string }).text, "ok");
-  assert.deepEqual(seen[0]?.input, { limit: 3, query: "news" });
-  assert.deepEqual(seen[0]?.model, MODEL);
-  assert.equal(seen[0]?.userId, USER);
-  // A bridged run that reaches this closure has no run id of its own yet.
-  assert.equal(seen[0]?.runId, `in-process:${CHAT}`);
+  // One contract for the model whichever side executes the call.
+  const local = createWebSearchTool(async () => RESPONSE);
+  assert.equal(tool.label, local.label);
+  const shape = (value: unknown) =>
+    JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
+  assert.deepEqual(shape(tool.parameters), shape(local.parameters));
+  assert.equal(shape(tool.parameters).additionalProperties, false);
+  // Only the host executes a bridged call: SandboxRpc maps the tool by name,
+  // so a run that reaches this closure is on a transport that cannot search.
+  // No run id is invented for it and no gateway is involved.
+  await assert.rejects(
+    tool.execute("tc1", { query: "news" }),
+    (error: unknown) =>
+      error instanceof HostToolsError &&
+      error.code === "task_failed" &&
+      /当前会话环境不支持联网搜索/.test(error.message)
+  );
 });

@@ -19,7 +19,7 @@ import type {
  * - 平台闭包工具（spec.tools）不跨进程。create_scheduled_task 与
  *   platform_web_search 已由沙箱宿主工具桥（host-tools-extension + 推理
  *   代理 /host-tools 路由，v2.0 Step 4 bridge 第一/二期）同步桥接——后者
- *   由宿主侧 pi-web-access MCP 服务代查；技能工具仍走 --skill 快照通道、
+ *   由宿主侧统一搜索网关代查；技能工具仍走 --skill 快照通道、
  *   闭包形态丢弃；
  * - Package/MCP 尚未进入 RuntimeSpec，仍走 in-process（Sandbox 侧能力
  *   未达；灰度搬运属后续阶段）。

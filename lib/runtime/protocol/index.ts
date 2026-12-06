@@ -30,3 +30,11 @@ export type {
   ProjectSourcesGrant,
   RuntimeSpec,
 } from "./spec";
+export type {
+  RunBoundTool,
+  RuntimeTool,
+} from "./tools";
+export {
+  bindRuntimeTools,
+  isRunBoundTool,
+} from "./tools";

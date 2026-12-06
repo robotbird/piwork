@@ -1926,7 +1926,6 @@
     "searchDisabled": "Platform web search is disabled.",
     "searchUnconfigured": "Platform web search is not fully configured. Ask an administrator to check the search settings.",
     "searchChannelDisabled": "The primary web search channel is disabled. Ask an administrator to check the search settings.",
-    "searchRoundLimit": "The six-search limit for this turn has been reached.",
     "searchRunLimit": "This run has reached its limit of {limit} web searches.",
     "searchInvalidInput": "Invalid search parameters: provide concise keywords (1-500 chars), optionally limit (1-8) and recency, and send one plain keyword query at a time.",
     "searchQueryTooLong": "The search query is too long: this search channel accepts at most {limit} characters. Shorten the keywords and retry.",

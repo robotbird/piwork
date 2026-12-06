@@ -3,12 +3,13 @@ import "server-only";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { createPiworkAgentSession } from "@/lib/ai/agent-session";
 import { MANAGED_AGENT_DIR } from "@/lib/pi-packages/agent-dir";
-import type {
-  RuntimeArtifact,
-  RuntimeBackend,
-  RuntimeEvent,
-  RuntimeSession,
-  RuntimeSpec,
+import {
+  bindRuntimeTools,
+  type RuntimeArtifact,
+  type RuntimeBackend,
+  type RuntimeEvent,
+  type RuntimeSession,
+  type RuntimeSpec,
 } from "../../protocol";
 import type {
   SandboxHandle,
@@ -171,7 +172,7 @@ export class SandboxToolsBackend implements RuntimeBackend {
       return cleanup;
     };
     try {
-      const platformTools = spec.tools.map((tool) => ({
+      const platformTools = bindRuntimeTools(spec.tools, runId).map((tool) => ({
         ...tool,
         execute: async (...args: Parameters<typeof tool.execute>) => {
           await authorize(args[0], tool.name);
