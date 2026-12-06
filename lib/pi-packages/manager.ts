@@ -28,6 +28,8 @@ import {
   type PiResourceType,
   readPiManifest,
 } from "./resources";
+import { isKnownSearchPackageSource } from "./runtime-flag";
+import { governSearchPackageSettingsOf } from "./search-package-governance";
 
 /**
  * 官方 pi 包安装/卸载流水线。
@@ -59,17 +61,26 @@ export class PiPackageError extends Error {
   }
 }
 
+let managedSettingsPromise: Promise<SettingsManager> | null = null;
+
+/** SettingsManager singleton of the managed agentDir; package management and search package governance share it. */
+function getManagedSettingsManager(): Promise<SettingsManager> {
+  if (!managedSettingsPromise) {
+    managedSettingsPromise = (async () => {
+      await mkdir(MANAGED_AGENT_DIR, { recursive: true });
+      return SettingsManager.create(process.cwd(), MANAGED_AGENT_DIR);
+    })();
+  }
+  return managedSettingsPromise;
+}
+
 let packageManagerPromise: Promise<PackageManager> | null = null;
 
 /** 受管 agentDir 下的 PackageManager 单例(与宿主用户 ~/.pi 完全隔离) */
 function getPiPackageManager(): Promise<PackageManager> {
   if (!packageManagerPromise) {
     packageManagerPromise = (async () => {
-      await mkdir(MANAGED_AGENT_DIR, { recursive: true });
-      const settingsManager = SettingsManager.create(
-        process.cwd(),
-        MANAGED_AGENT_DIR
-      );
+      const settingsManager = await getManagedSettingsManager();
       return new DefaultPackageManager({
         agentDir: MANAGED_AGENT_DIR,
         cwd: process.cwd(),
@@ -86,6 +97,43 @@ function enqueueMutation<T>(operation: () => Promise<T>): Promise<T> {
   const next = mutationQueue.then(operation, operation);
   mutationQueue = next.catch(() => undefined);
   return next;
+}
+
+/**
+ * Stops known search packages from loading their extensions into business
+ * sessions (the settings layer, see search-package-governance.ts). The
+ * package stays installed, updatable and removable; only its extensions are
+ * emptied. The caller must already hold the mutation queue: the settings are
+ * shared with installs, so a concurrent write would corrupt them.
+ */
+async function governSearchPackagesLocked(): Promise<void> {
+  const settings = await getManagedSettingsManager();
+  if (await governSearchPackageSettingsOf(settings)) {
+    console.info(
+      "Disabled extensions of known search packages in managed settings."
+    );
+  }
+}
+
+/**
+ * Once per process: normalizes entries left as plain strings by an earlier
+ * version (a deployment that had pi-web-access installed before the
+ * upgrade). A failure is only logged: sessions still have the second layer
+ * that filters by install directory. The managed agentDir is left untouched
+ * in test environments.
+ */
+let searchPackagesGoverned = false;
+export function ensureSearchPackageGovernance(): Promise<void> {
+  if (searchPackagesGoverned || isTestEnvironment) {
+    return Promise.resolve();
+  }
+  searchPackagesGoverned = true;
+  return enqueueMutation(governSearchPackagesLocked).catch((error) => {
+    console.warn(
+      "Failed to govern search packages in managed settings:",
+      error
+    );
+  });
 }
 
 const NPM_NAME_PATTERN = /^@?[a-z0-9][a-z0-9._/-]*$/i;
@@ -263,6 +311,15 @@ export async function installPiPackage({
         `Failed to install ${source}`,
         error instanceof Error ? error.message : undefined
       );
+    }
+
+    // Known search package: disable its extensions right after the install
+    // (search is provided through the unified gateway). A governance failure
+    // does not roll the install back; sessions filter by install directory.
+    if (isKnownSearchPackageSource(source)) {
+      await governSearchPackagesLocked().catch((error) => {
+        console.warn(`Failed to disable extensions of ${source}:`, error);
+      });
     }
 
     try {

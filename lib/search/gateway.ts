@@ -26,11 +26,7 @@ import {
   type SearchChannelState,
   type SearchLane,
 } from "./policy";
-import {
-  type SearchInput,
-  type SearchResponse,
-  searchInputSchema,
-} from "./protocol";
+import { type SearchResponse, searchInputSchema } from "./protocol";
 
 /**
  * Unified search gateway (design doc §5.3). Every business search of every
@@ -47,8 +43,11 @@ const MAX_TOOL_CALL_ID_LENGTH = 128;
 const PLUGIN_BACKED_CHANNEL = "pi-web-access-mcp";
 
 export type SearchGatewayDeps = {
-  /** The adapter of a channel, or null when its implementation is unavailable. */
-  adapterFor: (channel: SearchChannelRecord) => SearchAdapter | null;
+  /** The adapter of a channel bound to its credential, or null when the implementation is unavailable. */
+  adapterFor: (
+    channel: SearchChannelRecord,
+    credential: SearchCredential
+  ) => SearchAdapter | null;
   /** Plugin access check; only called for the plugin-backed channel. */
   accessReady: (channel: SearchChannelRecord) => Promise<boolean>;
   loadPluginRefs: (ids: string[]) => Promise<ModelProviderPluginRecord[]>;
@@ -65,8 +64,9 @@ export type SearchGatewayDeps = {
 
 export type ParsedSearchInput = ReturnType<typeof parseSearchInput>;
 
+/** One logical search. The input is untrusted until the gateway has parsed it. */
 export type SearchExecutor = (
-  input: SearchInput,
+  input: unknown,
   signal?: AbortSignal,
   context?: { toolCallId?: string }
 ) => Promise<SearchResponse>;
@@ -173,7 +173,7 @@ export async function resolveSearchChannels(
   return new Map(resolved);
 }
 
-export function parseSearchInput(input: SearchInput) {
+export function parseSearchInput(input: unknown) {
   const parsed = searchInputSchema.safeParse(input);
   if (!parsed.success) {
     throw new SearchError("search_invalid_input");
@@ -425,7 +425,7 @@ export function createSearchGateway(options: {
           };
           policyRevision = current.revision;
         }
-        const adapter = deps.adapterFor(active.channel);
+        const adapter = deps.adapterFor(active.channel, active.credential);
         if (!adapter) {
           failure = new SearchError("search_unconfigured");
           recordFailure(failure.code, {

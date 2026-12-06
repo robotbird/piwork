@@ -6,17 +6,24 @@ import {
   loadSearchPolicySnapshot,
   recordSearchCalls,
 } from "@/lib/db/search-settings-queries";
-import { getWebAccessService } from "@/lib/web-access/mcp-host";
+import {
+  getWebAccessService,
+  type WebAccessService,
+} from "@/lib/web-access/mcp-host";
 import { deepseekAdapter } from "./adapters/deepseek";
+import {
+  createPiWebAccessAdapter,
+  piWebAccessPackageName,
+} from "./adapters/pi-web-access";
 import { tavilyAdapter } from "./adapters/tavily";
 import type { SearchAdapter } from "./adapters/types";
-import { resolveSearchCredential } from "./credentials";
+import { resolveSearchCredential, type SearchCredential } from "./credentials";
 import {
   createSearchGateway,
   type SearchExecutor,
   type SearchGatewayDeps,
 } from "./gateway";
-import type { SearchLane } from "./policy";
+import { piWebAccessProvider, type SearchLane } from "./policy";
 
 /**
  * Production wiring of the search gateway: the committed database policy,
@@ -24,23 +31,40 @@ import type { SearchLane } from "./policy";
  * nothing about where policy and credentials come from.
  */
 
-function resolveSearchAdapter(
-  channel: SearchChannelRecord
-): SearchAdapter | null {
-  switch (channel.id) {
-    case "deepseek":
-      return deepseekAdapter;
-    case "tavily":
-      return tavilyAdapter;
-    default:
-      return null;
-  }
-}
-
-export function productionSearchDeps(): SearchGatewayDeps {
+export function productionSearchDeps(
+  service: WebAccessService = getWebAccessService()
+): SearchGatewayDeps {
+  const adapterFor = (
+    channel: SearchChannelRecord,
+    credential: SearchCredential
+  ): SearchAdapter | null => {
+    switch (channel.id) {
+      case "deepseek":
+        return deepseekAdapter;
+      case "tavily":
+        return tavilyAdapter;
+      case "pi-web-access-mcp": {
+        // Only a pinned, verified provider makes the channel usable.
+        const provider = piWebAccessProvider(channel);
+        return provider
+          ? createPiWebAccessAdapter({
+              credential,
+              packageName: piWebAccessPackageName(channel),
+              provider,
+              service,
+            })
+          : null;
+      }
+      default:
+        return null;
+    }
+  };
   return {
-    accessReady: async () => getWebAccessService().available(),
-    adapterFor: resolveSearchAdapter,
+    // Only the plugin-backed channel depends on an installation.
+    accessReady: async (channel) =>
+      channel.id === "pi-web-access-mcp" &&
+      service.available({ name: piWebAccessPackageName(channel) }),
+    adapterFor,
     loadPluginRefs: loadSearchCredentialRefs,
     loadPolicy: loadSearchPolicySnapshot,
     now: Date.now,
@@ -56,5 +80,8 @@ export function createManagedSearchGateway(options: {
   runId: string;
   userId: string;
 }): SearchExecutor {
-  return createSearchGateway({ ...options, deps: productionSearchDeps() });
+  return createSearchGateway({
+    ...options,
+    deps: productionSearchDeps(),
+  });
 }

@@ -1,255 +1,330 @@
+// biome-ignore-all lint/suspicious/useAwait: Test doubles implement the bridge's async contracts without awaiting.
+// biome-ignore-all lint/performance/noAwaitInLoops: Budget cases are one logical call each and must run in order.
 import "../../support/runtime-env";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { webSearchResultText } from "@/lib/ai/web-tools";
 import { HostToolsError } from "@/lib/runtime/inference-proxy/host-tools";
-import { extractSearchSources } from "@/lib/search/protocol";
+import { SEARCH_ERROR_CODES, SearchError } from "@/lib/search/errors";
+import { createSearchGateway } from "@/lib/search/gateway";
+import { resetSearchLimitsForTests } from "@/lib/search/limits";
 import {
+  type SearchResponse,
+  type SearchSource,
+  WEB_SEARCH_TOOL,
+} from "@/lib/search/protocol";
+import {
+  createWebSearchBridgeTool,
   createWebSearchExecutor,
   createWebSearchHostTool,
+  WEB_SEARCH_HOST_TOOL_NAME,
+  type WebSearchExecutor,
 } from "@/lib/web-access/host-tool";
-import type { ClientBundle } from "@/lib/web-access/mcp-host";
-import { WebAccessService } from "@/lib/web-access/mcp-host";
+import {
+  type AdapterScript,
+  createSearchHarness,
+  fakeAdapter,
+  type SearchHarness,
+} from "../../support/search-fixtures";
 
 /**
- * platform_web_search 桥接域测试（二期）：参数严格校验、授权（身份仅取
- * grant/调用方注入，聊天归属+角色检查语义）、共享准入与每 run 预算、
- * 取消检查点、失败映射为可外发文案；来源卡片仅从可识别结果区域提取，
- * 解析失败省略。
+ * platform_web_search over the sandbox host tools bridge, executed by the
+ * unified gateway: identity comes from the token grant, input is strict,
+ * failures become relayable messages and budgets use the real run id.
  */
 
 const CHAT = "00000000-0000-0000-0000-0000000000cc";
 const USER = "00000000-0000-4000-8000-0000000000aa";
 const MODEL = { id: "deepseek-flash", provider: "deepseek" };
+const SOURCE: SearchSource = {
+  publishedAt: "2026-02-03T00:00:00Z",
+  snippet: "new release",
+  title: "AI news",
+  url: "https://news.example.org/a",
+};
+const ADAPTER_RESULT = {
+  externalRequests: 1,
+  provider: "deepseek",
+  recency: "approximate" as const,
+  results: [SOURCE],
+};
+const RESPONSE: SearchResponse = {
+  channel: "deepseek",
+  provider: "deepseek",
+  recency: "approximate",
+  results: [SOURCE],
+};
+const GRANT = {
+  hostTools: {
+    idempotencyKey: "message-1",
+    tools: ["platform_web_search"],
+    userId: USER,
+  },
+  runId: "run-bridge-1",
+};
+const { hostTools } = GRANT;
+const CALL = {
+  chatId: CHAT,
+  input: { query: "ai news" } as unknown,
+  model: MODEL,
+  runId: "run-1",
+  signal: new AbortController().signal,
+  userId: USER,
+};
 
-const RESULT_TEXT = `## Results for: "ai news"
+function harnessWith(script: AdapterScript = ADAPTER_RESULT) {
+  resetSearchLimitsForTests();
+  return createSearchHarness({ adapters: { deepseek: fakeAdapter(script) } });
+}
 
-**Providers:** test
-
-### OpenAI releases GPT-5
-https://openai.com/blog/gpt5
-
-OpenAI announced...
-
-### Anthropic Claude update
-https://www.anthropic.com/news/claude
-
-Anthropic announced...
-`;
-
-function serviceReturning(text: string, calls?: unknown[][]): WebAccessService {
-  return new WebAccessService({
-    // biome-ignore lint/suspicious/useAwait: 接口契约要求 Promise，同步测试替身无异步工作
-    connect: async () => {
-      const bundle = {
-        client: {
-          // biome-ignore lint/suspicious/useAwait: 接口契约要求 Promise，同步测试替身无异步工作
-          callTool: async (_name: string, args: unknown) => {
-            calls?.push([args]);
-            return { content: [{ text, type: "text" }], isError: false };
-          },
-          close: async () => undefined,
-          listTools: async () => [{ name: "web_search" }],
-        },
-        transport: {},
-      } as unknown as ClientBundle;
-      return bundle;
-    },
-    resolveCliPath: async () => "/fake/cli.js",
+/** The real executor with the real gateway; only policy, adapters and records are faked. */
+function executorWith(
+  harness: SearchHarness,
+  authorize: (identity: {
+    chatId: string;
+    model: { id: string; provider: string };
+    userId: string;
+  }) => Promise<void> = async () => undefined
+): WebSearchExecutor {
+  return createWebSearchExecutor({
+    authorize,
+    createGateway: (options) =>
+      createSearchGateway({ ...options, deps: harness.deps, lane: "sandbox" }),
   });
 }
 
-test("extractSearchSources：仅从 '### 标题\\nURL' 区域提取，去重、上限 8、非法 URL 剔除", () => {
-  const many = Array.from(
-    { length: 12 },
-    (_, i) => `### 标题${i}\nhttps://example.com/page-${i}\n`
-  ).join("\n");
-  assert.equal(extractSearchSources(many).length, 8);
-  assert.deepEqual(extractSearchSources("no regions here").length, 0);
-  assert.deepEqual(
-    extractSearchSources("### 标题\nhttp://localhost/x\n").length,
-    0,
-    "内网/localhost URL 剔除"
-  );
-  const sources = extractSearchSources(RESULT_TEXT);
-  assert.deepEqual(
-    sources.map((item) => item.title),
-    ["OpenAI releases GPT-5", "Anthropic Claude update"]
-  );
-  assert.ok(sources[0]?.url.startsWith("https://"));
-});
-
-function makeExecutor(options: {
-  authorize?: (input: { userId: string }) => Promise<void>;
-  service?: WebAccessService;
-}) {
-  return createWebSearchExecutor(
-    options.service ?? serviceReturning(RESULT_TEXT),
-    {
-      authorize:
-        options.authorize ??
-        // biome-ignore lint/suspicious/useAwait: 接口契约要求 Promise，同步测试替身无异步工作
-        (async () => {
-          throw new HostToolsError("task_failed", "unauthorized");
-        }),
-    }
-  );
+function callsOf(harness: SearchHarness): number {
+  return harness.adapters.get("deepseek")?.calls.length ?? 0;
 }
 
-test("执行核心：授权通过后返回内容与来源；查询参数映射到 MCP", async () => {
-  const calls: unknown[][] = [];
-  const execute = makeExecutor({
-    authorize: async () => undefined,
-    service: serviceReturning(RESULT_TEXT, calls),
+test("a bridged call is one run of the unified gateway; identity comes from the grant", async () => {
+  const harness = harnessWith();
+  const seen: unknown[] = [];
+  const execute = executorWith(harness, async (identity) => {
+    seen.push(identity);
   });
   const result = await execute({
-    chatId: CHAT,
-    input: { limit: 3, query: "ai news", recency: "week" },
-    model: MODEL,
-    runId: "run-1",
-    signal: new AbortController().signal,
-    userId: USER,
+    ...CALL,
+    input: { limit: 2, query: "ai news" },
   });
-  assert.match(result.content[0]?.text ?? "", /Untrusted public web search/);
-  assert.equal(result.sources.length, 2);
-  assert.deepEqual(calls[0]?.[0], {
-    numResults: 3,
-    query: "ai news",
-    recencyFilter: "week",
-  });
-});
-
-test("执行核心：strict schema 拒绝多余字段（身份不可从请求体注入）", async () => {
-  const execute = makeExecutor({
-    authorize: async () => undefined,
-  });
-  await assert.rejects(
-    execute({
-      chatId: CHAT,
-      input: { query: "x", userId: "evil" },
-      model: MODEL,
-      runId: "run-1",
-      signal: new AbortController().signal,
-      userId: USER,
-    }),
-    (error: unknown) =>
-      error instanceof HostToolsError && error.code === "invalid_input"
+  assert.equal(result.content[0]?.type, "text");
+  // Both tool paths say the same thing about the same result, limits included.
+  assert.equal(result.content[0]?.text, webSearchResultText(RESPONSE));
+  assert.match(
+    result.content[0]?.text ?? "",
+    /Note: The requested time filter was applied approximately/
+  );
+  assert.deepEqual(result.sources, [SOURCE]);
+  assert.deepEqual(seen, [{ chatId: CHAT, model: MODEL, userId: USER }]);
+  assert.deepEqual(
+    harness.records.map((record) => [
+      record.runId,
+      record.lane,
+      record.channelId,
+    ]),
+    [["run-1", "sandbox", "deepseek"]],
+    "budgets and records are keyed by the real run id"
   );
 });
 
-test("执行核心：授权失败与取消检查点", async () => {
-  const execute = makeExecutor({
-    // biome-ignore lint/suspicious/useAwait: 接口契约要求 Promise，同步测试替身无异步工作
-    authorize: async () => {
-      throw new HostToolsError("task_failed", "授权失败");
-    },
-  });
-  await assert.rejects(
-    execute({
-      chatId: CHAT,
-      input: { query: "x" },
-      model: MODEL,
-      runId: "run-1",
-      signal: new AbortController().signal,
-      userId: "someone-else",
-    }),
-    /授权失败/
+test("the tool text states the limits of the channel that served the call", () => {
+  const results: SearchResponse["results"] = [];
+  const plugin = {
+    channel: "pi-web-access-mcp" as const,
+    provider: "tavily",
+    results,
+  };
+  assert.match(
+    webSearchResultText({ ...plugin, recency: "strict" }),
+    /Note: Publication dates are not available from this search channel/
   );
-  const aborted = new AbortController();
-  aborted.abort();
-  const ok = makeExecutor({ authorize: async () => undefined });
-  await assert.rejects(
-    ok({
-      chatId: CHAT,
-      input: { query: "x" },
-      model: MODEL,
-      runId: "run-abort",
-      signal: aborted.signal,
-      userId: USER,
+  assert.doesNotMatch(
+    webSearchResultText({ ...plugin, recency: "strict" }),
+    /time filter/
+  );
+  assert.match(
+    webSearchResultText({
+      ...plugin,
+      channel: "tavily",
+      recency: "unsupported",
     }),
-    (error: unknown) => error instanceof Error && error.name === "AbortError"
+    /Note: This search channel does not support time filtering/
+  );
+  assert.equal(
+    /Note:/.test(
+      webSearchResultText({ ...plugin, channel: "tavily", recency: "none" })
+    ),
+    false,
+    "no limit to report, no note"
   );
 });
 
-test("执行核心：每 run 预算（同 runId 超过 20 次拒绝）", async () => {
-  const execute = makeExecutor({ authorize: async () => undefined });
-  for (let i = 0; i < 20; i += 1) {
-    // biome-ignore lint/performance/noAwaitInLoops: 顺序执行即语义本身（串行消耗预算）
-    await execute({
-      chatId: CHAT,
-      input: { query: `q${i}` },
-      model: MODEL,
-      runId: "run-budget",
-      signal: new AbortController().signal,
-      userId: `budget-user-${i % 2}`,
+test("extra fields are rejected before anything is read; identity cannot be injected", async () => {
+  let authorized = 0;
+  const harness = harnessWith();
+  const execute = executorWith(harness, async () => {
+    authorized += 1;
+  });
+  for (const input of [
+    { query: "x", userId: "evil" },
+    { limit: 9, query: "x" },
+    { provider: "tavily", query: "x" },
+    "x",
+  ]) {
+    await assert.rejects(
+      execute({ ...CALL, input }),
+      (error: unknown) =>
+        error instanceof HostToolsError && error.code === "invalid_input"
+    );
+  }
+  assert.equal(authorized, 0);
+  assert.equal(harness.policyReads, 0);
+  assert.equal(callsOf(harness), 0);
+});
+
+test("authorization failures become one relayable message without details", async () => {
+  const harness = harnessWith();
+  const execute = executorWith(harness, async () => {
+    throw new Error("ownership 10.0.0.5");
+  });
+  await assert.rejects(execute(CALL), (error: unknown) => {
+    assert.ok(error instanceof HostToolsError);
+    assert.equal(error.code, "task_failed");
+    assert.match(error.message, /授权失败/);
+    assert.doesNotMatch(error.message, /ownership|10\.0\.0\.5/);
+    return true;
+  });
+  assert.equal(callsOf(harness), 0);
+});
+
+test("every search failure class maps to a bridge error carrying the localized text only", async () => {
+  for (const code of SEARCH_ERROR_CODES) {
+    const harness = harnessWith(new SearchError(code));
+    await assert.rejects(executorWith(harness)(CALL), (error: unknown) => {
+      assert.ok(error instanceof HostToolsError, code);
+      assert.equal(
+        error.code,
+        code === "search_invalid_input" || code === "search_query_too_long"
+          ? "invalid_input"
+          : "task_failed",
+        code
+      );
+      assert.ok(error.message.length > 0, code);
+      return true;
     });
   }
-  await assert.rejects(
-    execute({
-      chatId: CHAT,
-      input: { query: "over" },
-      model: MODEL,
-      runId: "run-budget",
-      signal: new AbortController().signal,
-      userId: "budget-user-0",
-    }),
-    (error: unknown) => error instanceof HostToolsError
-  );
+  // A transport error that is not a search error still becomes the generic text.
+  const harness = harnessWith(async () => {
+    throw new TypeError("ECONNREFUSED 10.0.0.5");
+  });
+  await assert.rejects(executorWith(harness)(CALL), (error: unknown) => {
+    assert.ok(error instanceof HostToolsError);
+    assert.equal(error.code, "task_failed");
+    assert.match(error.message, /尚未获得搜索结果/);
+    assert.doesNotMatch(error.message, /ECONNREFUSED|10\.0\.0\.5/);
+    return true;
+  });
 });
 
-test("执行核心：MCP 不可用/超时映射为可外发的 searchUnavailable 文案", async () => {
-  const unavailable = new WebAccessService({
-    resolveCliPath: async () => null,
+test("cancellation is passed through as cancellation, not as a search failure", async () => {
+  const harness = harnessWith();
+  const controller = new AbortController();
+  const run = executorWith(harness)({ ...CALL, signal: controller.signal });
+  controller.abort(new Error("user stopped"));
+  await assert.rejects(run, /user stopped/);
+});
+
+test("the per-run budget follows the run id of the grant", async () => {
+  const harness = harnessWith();
+  const execute = executorWith(harness);
+  // Two users alternate so the per-minute admission of neither runs out.
+  const budgeted = (call: number) => ({
+    ...CALL,
+    input: { query: `q${call}` },
+    runId: "run-budget",
+    userId: `${USER.slice(0, -1)}${call % 2}`,
   });
-  const execute = createWebSearchExecutor(unavailable, {
-    authorize: async () => undefined,
-  });
+  for (let call = 0; call < 20; call += 1) {
+    await execute(budgeted(call));
+  }
   await assert.rejects(
-    execute({
-      chatId: CHAT,
-      input: { query: "x" },
-      model: MODEL,
-      runId: "run-1",
-      signal: new AbortController().signal,
-      userId: USER,
-    }),
+    execute(budgeted(20)),
     (error: unknown) =>
-      error instanceof HostToolsError && error.code === "task_failed"
+      error instanceof HostToolsError &&
+      error.code === "task_failed" &&
+      /20/.test(error.message)
   );
+  // The same user on another run is unaffected.
+  await execute({ ...budgeted(20), runId: "run-other" });
+  assert.equal(callsOf(harness), 21);
 });
 
-test("HostTool 适配器：身份取 grant（hostTools.userId），模型取 grants[0]；来源进 details.sources", async () => {
-  const calls: { userId: string; model: unknown }[] = [];
-  const execute = createWebSearchExecutor(serviceReturning(RESULT_TEXT), {
-    // biome-ignore lint/suspicious/useAwait: 接口契约要求 Promise，同步测试替身无异步工作
-    authorize: async (input) => {
-      calls.push({ model: input.model, userId: input.userId });
-    },
-  });
+test("HostTool adapter: identity is taken from the token grant; sources go to details.sources", async () => {
+  const calls: Parameters<WebSearchExecutor>[0][] = [];
+  const execute: WebSearchExecutor = async (input) => {
+    calls.push(input);
+    return {
+      content: [{ text: "result", type: "text" }],
+      sources: [SOURCE],
+    };
+  };
   const tool = createWebSearchHostTool(execute);
+  const { signal } = new AbortController();
   const result = await tool({
     grant: {
       chatId: CHAT,
       grants: [{ model: MODEL.id, provider: MODEL.provider }],
-      hostTools: {
-        idempotencyKey: "message-1",
-        tools: ["platform_web_search"],
-        userId: USER,
-      },
-      runId: "run-bridge-1",
+      ...GRANT,
     },
-    hostTools: {
-      idempotencyKey: "message-1",
-      tools: ["platform_web_search"],
+    hostTools,
+    input: { query: "ai news" },
+    signal,
+  });
+  assert.deepEqual(calls, [
+    {
+      chatId: CHAT,
+      input: { query: "ai news" },
+      model: MODEL,
+      runId: "run-bridge-1",
+      signal,
       userId: USER,
     },
-    input: { query: "ai news" },
-    signal: new AbortController().signal,
-  });
-  assert.deepEqual(calls[0], { model: MODEL, userId: USER });
-  assert.equal(result.details?.sources !== undefined, true);
-  assert.equal(
-    (result.details?.sources as unknown[]).length,
-    2,
-    "来源卡片经 details.sources 供 normalizer 出卡"
+  ]);
+  assert.deepEqual(result.details, { sources: [SOURCE] });
+
+  // Without a model grant nothing is executed.
+  await assert.rejects(
+    tool({
+      grant: { chatId: CHAT, grants: [], ...GRANT },
+      hostTools,
+      input: { query: "x" },
+      signal,
+    }),
+    (error: unknown) =>
+      error instanceof HostToolsError && error.code === "task_failed"
   );
+  assert.equal(calls.length, 1);
+});
+
+test("the bridge tool keeps the platform tool contract and only runs if a bridged run is mis-routed", async () => {
+  const seen: Parameters<WebSearchExecutor>[0][] = [];
+  const execute: WebSearchExecutor = async (input) => {
+    seen.push(input);
+    return { content: [{ text: "ok", type: "text" }], sources: [] };
+  };
+  const tool = createWebSearchBridgeTool({
+    chatId: CHAT,
+    execute,
+    model: MODEL,
+    userId: USER,
+  });
+  assert.equal(tool.name, WEB_SEARCH_HOST_TOOL_NAME);
+  assert.equal(tool.name, WEB_SEARCH_TOOL);
+  const result = await tool.execute("tc1", { limit: 3, query: "news" });
+  assert.equal((result.content[0] as { text: string }).text, "ok");
+  assert.deepEqual(seen[0]?.input, { limit: 3, query: "news" });
+  assert.deepEqual(seen[0]?.model, MODEL);
+  assert.equal(seen[0]?.userId, USER);
+  // A bridged run that reaches this closure has no run id of its own yet.
+  assert.equal(seen[0]?.runId, `in-process:${CHAT}`);
 });
