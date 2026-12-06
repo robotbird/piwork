@@ -910,6 +910,140 @@
       "lightPreset": "Light preset",
       "defaultPreset": "Default preset (2 cores / 2048 MB)"
     },
+    "webSearch": {
+      "title": "Web search",
+      "description": "Manage web search for every session in one place: the switch, the primary and fallback channels and their credentials. Changes apply to new sessions; no restart is needed.",
+      "status": {
+        "disabled": "Off",
+        "needsAttention": "Needs attention",
+        "ready": "Ready"
+      },
+      "summary": "Primary channel {primary}, fallback channel {fallback}, last saved {time}.",
+      "neverSaved": "No configuration has been saved yet.",
+      "switch": "Web search switch",
+      "switchHint": "While it is off, no session can search the web. Saved configuration and credentials are kept.",
+      "primary": "Primary channel",
+      "primaryHint": "The channel used first whenever a session needs information from the web.",
+      "fallback": "Fallback channel",
+      "fallbackHint": "Takes over when the primary channel fails, as long as it is valid at that moment.",
+      "fallbackEnabled": "Enable a fallback channel",
+      "none": "Not selected",
+      "fallbackOff": "Off",
+      "channels": "Channels",
+      "channelsNote": "Credentials, access and tests are three different things: a configured credential does not prove that a search succeeds, and a passed test never enables a channel by itself.",
+      "channel": {
+        "deepseek": "DeepSeek",
+        "tavily": "Tavily",
+        "pi-web-access-mcp": "Pi Web Access"
+      },
+      "channelEnabled": "Enabled",
+      "state": {
+        "valid": "Valid now",
+        "invalid": "Not usable now"
+      },
+      "reason": {
+        "search_unconfigured": "Configuration incomplete",
+        "channel_disabled": "Channel switched off",
+        "credential_unavailable": "Credential unavailable",
+        "search_timeout": "Request timed out",
+        "provider_rate_limited": "Provider rate limited",
+        "provider_auth_rejected": "Provider rejected the credential",
+        "provider_rejected": "Provider rejected the request",
+        "provider_unavailable": "Provider unavailable",
+        "unknown": "Unknown reason"
+      },
+      "credential": {
+        "label": "Credential",
+        "configured": "Configured",
+        "missing": "Missing",
+        "reference_invalid": "Reference invalid",
+        "undecryptable": "Cannot be decrypted"
+      },
+      "access": {
+        "label": "Access",
+        "ready": "Ready",
+        "not_installed": "Not installed",
+        "incomplete": "Configuration incomplete"
+      },
+      "diagnostic": {
+        "label": "Last test",
+        "untested": "Not tested",
+        "passed": "Passed",
+        "failed": "Failed",
+        "changed": "Configuration changed since",
+        "testing": "Testing…"
+      },
+      "configure": "Configure",
+      "hide": "Hide",
+      "test": "Test connection",
+      "testBlocked": "Save the changes to this channel before testing it.",
+      "testNote": "A test uses the saved configuration only. It makes one real search request and may incur provider charges. It also works while the switch is off.",
+      "testResult": {
+        "passed": "The test passed in {duration} ms.",
+        "failed": "The test failed ({reason}) after {duration} ms.",
+        "stale": "The channel changed while the test ran, so this result was not recorded. Check the configuration and test again.",
+        "conflict": "The channel changed. Reload before testing it again.",
+        "rateLimited": "Too many tests: one at a time per channel, three a minute.",
+        "unsaved": "This channel has not been saved yet. Save it first.",
+        "failedRequest": "The test request failed. Try again later."
+      },
+      "credentialSource": {
+        "label": "Credential source",
+        "dedicated": "Dedicated search credential",
+        "model-plugin": "Reuse the DeepSeek model credential"
+      },
+      "credentialSourceHint": "The two sources exclude each other. A reused model credential follows the referenced model plugin when its key is rotated.",
+      "credentialRef": "Model plugin installation",
+      "credentialRefNone": "No DeepSeek model plugin installation is available",
+      "apiKey": "API key",
+      "apiKeyKeep": "Leave empty to keep the saved credential",
+      "apiKeyNew": "Enter the API key of this channel",
+      "clearCredential": "Clear credential",
+      "clearCredentialHint": "The saved credential will be removed when you save.",
+      "undoClear": "Undo",
+      "provider": "Provider",
+      "providerUnselected": "Select a provider",
+      "package": "Plugin package",
+      "packageHint": "pi-web-access by default. Change it only when a compatible package is installed under another name.",
+      "capabilities": "Limits",
+      "capability": {
+        "maxQueryLength": "At most {limit} characters per query.",
+        "recency": {
+          "strict": "Time filters are applied strictly.",
+          "approximate": "Time filters are approximate; verify dates yourself.",
+          "unsupported": "No time filtering."
+        },
+        "publishedDates": {
+          "yes": "Results include publication dates.",
+          "no": "Results have no publication dates."
+        },
+        "retry": {
+          "none": "No retry inside the provider.",
+          "rate_limited_once": "Retries once inside the provider when rate limited."
+        }
+      },
+      "save": "Save changes",
+      "saving": "Saving…",
+      "saved": "Search settings saved.",
+      "discard": "Discard changes",
+      "unsaved": "There are unsaved changes.",
+      "reload": "Reload",
+      "loadFailed": "The search settings could not be loaded. Try again.",
+      "retry": "Retry",
+      "saveFailed": "Saving failed. Try again; your input is kept.",
+      "invalidInput": "The submitted settings are invalid. Check them and try again.",
+      "invalidPolicy": "Saving was rejected. Check these points:",
+      "conflict": "Someone else changed the configuration. Your changes are not saved; reloading discards them, so note what you want to keep first.",
+      "issue": {
+        "channel_in_use": "The primary channel and an enabled fallback channel cannot be switched off.",
+        "primary_unavailable": "With the switch on, the primary channel must be selected and valid.",
+        "fallback_same_channel": "The fallback channel must differ from the primary channel.",
+        "fallback_unavailable": "The fallback channel must be selected and valid.",
+        "credential_source_not_allowed": "Only the DeepSeek channel can reuse a model credential.",
+        "credential_ref_not_allowed": "Only an installation of the DeepSeek model plugin can be referenced."
+      },
+      "migrationHint": "If web search was enabled through environment variables before, run pnpm search:migrate to move the configuration here. The old variables no longer take effect."
+    },
     "sandboxManagementTitle": "Sandbox",
     "sandboxManagementDescription": "View and manage isolated environments for AI tasks",
     "sandboxPermissionRequired": "Sandbox management is admin-only. Ask an admin to update your role if you need access.",

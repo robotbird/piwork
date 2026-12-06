@@ -10,6 +10,7 @@ import {
   useEffect,
   useState,
 } from "react";
+import { SearchSettingsSection } from "@/components/admin/search-settings-section";
 import { UploadSettingsSection } from "@/components/admin/upload-settings-section";
 import {
   type AppLanguage,
@@ -125,6 +126,7 @@ export default function GeneralSettingsPage() {
           </div>
         </section>
         <UploadSettingsSection />
+        <SearchSettingsSection />
       </div>
     </section>
   );

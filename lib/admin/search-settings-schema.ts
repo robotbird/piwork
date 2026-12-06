@@ -1,11 +1,15 @@
 import { z } from "zod";
-import { SEARCH_ADAPTER_TYPES, type SearchAdapterType } from "@/lib/db/schema";
+import {
+  SEARCH_ADAPTER_TYPES,
+  type SearchAdapterType,
+} from "@/lib/search/adapter-types";
 import { PI_WEB_ACCESS_PROVIDERS } from "@/lib/search/policy";
 
 /**
- * Input contracts of the search settings API (design doc §7.2). Kept apart
+ * Request contracts of the search settings API (design doc §7.2). Kept apart
  * from the admin service so they stay pure: they import no database client,
- * no adapter and no plugin host.
+ * no adapter and no plugin host. The responses they answer with live in
+ * search-settings-view, which also loads in the browser.
  */
 
 const PLUGIN_CHANNEL = "pi-web-access-mcp";

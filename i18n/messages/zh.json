@@ -910,6 +910,140 @@
       "lightPreset": "轻量预设",
       "defaultPreset": "默认预设（2 核 / 2048 MB）"
     },
+    "webSearch": {
+      "title": "联网搜索",
+      "description": "统一管理所有会话的联网搜索：总开关、主备通道和凭据。保存后对新发起的会话生效，无需重启。",
+      "status": {
+        "disabled": "已关闭",
+        "needsAttention": "配置需处理",
+        "ready": "已就绪"
+      },
+      "summary": "主通道 {primary}，备用通道 {fallback}，最近更新于 {time}。",
+      "neverSaved": "尚未保存过配置。",
+      "switch": "搜索总开关",
+      "switchHint": "关闭后所有会话都无法联网搜索，已保存的配置和凭据会保留。",
+      "primary": "主通道",
+      "primaryHint": "会话需要联网信息时优先使用的通道。",
+      "fallback": "备用通道",
+      "fallbackHint": "主通道失败时，由当前有效的备用通道继续。",
+      "fallbackEnabled": "启用备用通道",
+      "none": "未选择",
+      "fallbackOff": "未启用",
+      "channels": "通道",
+      "channelsNote": "凭据、接入和测试是三件不同的事：已配置凭据不代表能搜索成功，测试通过也不会自动启用通道。",
+      "channel": {
+        "deepseek": "DeepSeek",
+        "tavily": "Tavily",
+        "pi-web-access-mcp": "Pi Web Access"
+      },
+      "channelEnabled": "启用",
+      "state": {
+        "valid": "当前有效",
+        "invalid": "当前不可用"
+      },
+      "reason": {
+        "search_unconfigured": "配置不完整",
+        "channel_disabled": "通道已停用",
+        "credential_unavailable": "凭据不可用",
+        "search_timeout": "请求超时",
+        "provider_rate_limited": "供应商限流",
+        "provider_auth_rejected": "供应商拒绝了凭据",
+        "provider_rejected": "供应商拒绝了请求",
+        "provider_unavailable": "供应商服务不可用",
+        "unknown": "未知原因"
+      },
+      "credential": {
+        "label": "凭据",
+        "configured": "已配置",
+        "missing": "未配置",
+        "reference_invalid": "引用失效",
+        "undecryptable": "无法解密"
+      },
+      "access": {
+        "label": "接入",
+        "ready": "已就绪",
+        "not_installed": "未安装",
+        "incomplete": "配置不完整"
+      },
+      "diagnostic": {
+        "label": "最近测试",
+        "untested": "未测试",
+        "passed": "通过",
+        "failed": "失败",
+        "changed": "配置已变更",
+        "testing": "测试中…"
+      },
+      "configure": "配置",
+      "hide": "收起",
+      "test": "测试连接",
+      "testBlocked": "请先保存该通道的更改，再测试连接。",
+      "testNote": "测试连接只使用已保存的配置，会发起一次真实搜索请求，可能产生调用费用。总开关关闭时也可以测试。",
+      "testResult": {
+        "passed": "本次测试通过，耗时 {duration} 毫秒。",
+        "failed": "本次测试失败（{reason}），耗时 {duration} 毫秒。",
+        "stale": "测试期间该通道的配置被修改，本次结果未记录。请确认配置后重新测试。",
+        "conflict": "该通道的配置已变更，请重新加载后再测试。",
+        "rateLimited": "测试过于频繁：每个通道同一时间只能测试一次，每分钟最多三次。",
+        "unsaved": "该通道尚未保存，请先保存。",
+        "failedRequest": "测试请求失败，请稍后重试。"
+      },
+      "credentialSource": {
+        "label": "凭据来源",
+        "dedicated": "独立搜索凭据",
+        "model-plugin": "复用 DeepSeek 模型凭据"
+      },
+      "credentialSourceHint": "两类凭据互斥。复用模型凭据时，被引用的模型插件更新凭据后自动生效。",
+      "credentialRef": "模型插件安装",
+      "credentialRefNone": "没有可用的 DeepSeek 模型插件安装",
+      "apiKey": "API Key",
+      "apiKeyKeep": "留空表示保留已保存的凭据",
+      "apiKeyNew": "输入该通道的 API Key",
+      "clearCredential": "清除凭据",
+      "clearCredentialHint": "保存后将清除已保存的凭据。",
+      "undoClear": "撤销清除",
+      "provider": "供应商",
+      "providerUnselected": "请选择供应商",
+      "package": "插件包名",
+      "packageHint": "默认为 pi-web-access。只有在安装了其他名称的兼容包时才需要修改。",
+      "capabilities": "能力限制",
+      "capability": {
+        "maxQueryLength": "单次查询最多 {limit} 个字符。",
+        "recency": {
+          "strict": "按时间范围严格筛选。",
+          "approximate": "时间筛选为近似实现，需要自行核对日期。",
+          "unsupported": "不支持时间筛选。"
+        },
+        "publishedDates": {
+          "yes": "结果带发布日期。",
+          "no": "结果不含发布日期。"
+        },
+        "retry": {
+          "none": "供应商内部不重试。",
+          "rate_limited_once": "被限流时供应商内部重试一次。"
+        }
+      },
+      "save": "保存更改",
+      "saving": "保存中…",
+      "saved": "搜索设置已保存。",
+      "discard": "放弃更改",
+      "unsaved": "有尚未保存的更改。",
+      "reload": "重新加载",
+      "loadFailed": "无法读取搜索设置，请重试。",
+      "retry": "重试",
+      "saveFailed": "保存失败，请重试。输入内容已保留。",
+      "invalidInput": "提交的内容无效，请检查后重试。",
+      "invalidPolicy": "保存被拒绝，请检查以下问题：",
+      "conflict": "配置已被其他人修改。你的更改尚未保存；重新加载会放弃本地更改，请先记下需要保留的内容。",
+      "issue": {
+        "channel_in_use": "主通道和有效的备用通道不能处于停用状态。",
+        "primary_unavailable": "总开关开启时，主通道必须已选择且当前有效。",
+        "fallback_same_channel": "备用通道必须与主通道不同。",
+        "fallback_unavailable": "备用通道必须已选择且当前有效。",
+        "credential_source_not_allowed": "只有 DeepSeek 通道可以复用模型凭据。",
+        "credential_ref_not_allowed": "只能引用 DeepSeek 模型插件的安装记录。"
+      },
+      "migrationHint": "如果此前通过环境变量启用联网搜索，请运行 pnpm search:migrate 把配置迁移到这里；旧的环境变量已不再生效。"
+    },
     "sandboxManagementTitle": "Sandbox",
     "sandboxManagementDescription": "查看和管理 AI 任务的隔离运行环境",
     "sandboxPermissionRequired": "沙箱管理仅管理员可用，如需访问请联系管理员调整你的角色。",

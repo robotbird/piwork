@@ -25,6 +25,10 @@ import {
   searchChannelTestBodySchema,
   searchSettingsPatchSchema,
 } from "@/lib/admin/search-settings-schema";
+import {
+  searchChannelTestResultSchema,
+  searchSettingsViewSchema,
+} from "@/lib/admin/search-settings-view";
 import type { SearchChannelRecord } from "@/lib/db/schema";
 import {
   type SearchChannelSave,
@@ -424,11 +428,12 @@ test("credentials, access and diagnostics are three separate dimensions of a cha
   harness.credentials.add("pi-web-access-mcp");
   let view = await getSearchSettingsView(deps);
   const deepseek = channelOf(view)("deepseek");
+  // Dates cross the wire as ISO strings.
   assert.deepEqual(deepseek.diagnostic, {
     durationMs: 12,
     errorCode: null,
     status: "passed",
-    testedAt: TESTED_AT,
+    testedAt: "2026-12-01T00:00:00.000Z",
   });
   assert.equal(deepseek.credential.status, "configured");
   // A failed diagnostic says why, as a class, and does not make the channel invalid.
@@ -436,7 +441,7 @@ test("credentials, access and diagnostics are three separate dimensions of a cha
     durationMs: 30,
     errorCode: "provider_auth_rejected",
     status: "failed",
-    testedAt: TESTED_AT,
+    testedAt: "2026-12-01T00:00:00.000Z",
   });
   assert.equal(channelOf(view)("tavily").valid, true);
   // Tested on revision 1, saved again since: the result is outdated.
@@ -476,6 +481,54 @@ test("credentials, access and diagnostics are three separate dimensions of a cha
   );
   assert.equal(channelOf(view)("tavily").credential.status, "missing");
   assert.equal(channelOf(view)("tavily").reason, "credential_unavailable");
+});
+
+test("the view and the diagnostic result satisfy the contract the admin page parses", async () => {
+  const rich = adminHarness({
+    adapters: defaultAdapters(),
+    policy: {
+      channels: [
+        searchChannel({
+          testDurationMs: 12,
+          testErrorCode: null,
+          testedAt: TESTED_AT,
+          testedCredentialVersion: 0,
+          testedRevision: 0,
+          testStatus: "passed",
+        }),
+        searchChannel({
+          id: "pi-web-access-mcp",
+          publicConfig: { provider: "brave" },
+          testDurationMs: 30,
+          testErrorCode: "provider_auth_rejected",
+          testedAt: TESTED_AT,
+          testedCredentialVersion: 0,
+          testedRevision: 0,
+          testStatus: "failed",
+        }),
+      ],
+      settings: searchSettings({
+        fallbackChannelId: "pi-web-access-mcp",
+        fallbackEnabled: true,
+      }),
+    },
+  });
+  // A failed parse on the page would leave the administrator without a form.
+  searchSettingsViewSchema.parse(await getSearchSettingsView(rich.deps));
+  searchSettingsViewSchema.parse(
+    await getSearchSettingsView(
+      adminHarness({ policy: { channels: [], settings: null } }).deps
+    )
+  );
+  resetSearchDiagnosticsForTests();
+  searchChannelTestResultSchema.parse(
+    await testSearchChannel(
+      "deepseek",
+      { expectedRevision: 0 },
+      ADMIN,
+      rich.deps
+    )
+  );
 });
 
 test("a stale revision is a conflict and nothing is written", async () => {
@@ -620,7 +673,7 @@ test("an incomplete configuration may be saved while nothing uses it", async () 
   assert.equal(view.status, "disabled");
   assert.equal(channelOf(view)("pi-web-access-mcp").access, "incomplete");
   assert.equal(channelOf(view)("deepseek").credential.status, "missing");
-  assert.equal(view.updatedAt?.toISOString(), "1970-01-01T00:16:40.000Z");
+  assert.equal(view.updatedAt, "1970-01-01T00:16:40.000Z");
 });
 
 test("a valid draft becomes explicit channel operations and the answer carries no secret", async () => {
@@ -1116,7 +1169,7 @@ test("settings HTTP boundary denies before any dependency, validates input and r
             builder.onResolve(
               {
                 filter:
-                  /^@\/lib\/(admin\/(access|search-settings)|errors|db\/schema|search\/policy)$/,
+                  /^@\/lib\/(admin\/(access|search-settings)|errors|search\/policy)$/,
               },
               (args) => ({ namespace: "fixture", path: args.path })
             );
@@ -1128,9 +1181,6 @@ test("settings HTTP boundary denies before any dependency, validates input and r
               } else if (args.path.endsWith("/errors")) {
                 contents =
                   "export class ChatbotError { toResponse(){return Response.json({error:'unauthorized'}, {status:401});} }";
-              } else if (args.path.endsWith("/db/schema")) {
-                contents =
-                  'export const SEARCH_ADAPTER_TYPES = ["deepseek", "tavily", "pi-web-access-mcp"];';
               } else if (args.path.endsWith("/search/policy")) {
                 contents =
                   'export const PI_WEB_ACCESS_PROVIDERS = ["brave", "deepseek", "exa", "tavily"];';
@@ -1277,7 +1327,7 @@ test("the diagnostic endpoint maps every outcome to its own status and leaks no 
             builder.onResolve(
               {
                 filter:
-                  /^@\/lib\/(admin\/(access|search-settings)|errors|db\/schema|search\/policy)$/,
+                  /^@\/lib\/(admin\/(access|search-settings)|errors|search\/policy)$/,
               },
               (args) => ({ namespace: "fixture", path: args.path })
             );
@@ -1289,9 +1339,6 @@ test("the diagnostic endpoint maps every outcome to its own status and leaks no 
               } else if (args.path.endsWith("/errors")) {
                 contents =
                   "export class ChatbotError { toResponse(){return Response.json({error:'unauthorized'}, {status:401});} }";
-              } else if (args.path.endsWith("/db/schema")) {
-                contents =
-                  'export const SEARCH_ADAPTER_TYPES = ["deepseek", "tavily", "pi-web-access-mcp"];';
               } else if (args.path.endsWith("/search/policy")) {
                 contents =
                   'export const PI_WEB_ACCESS_PROVIDERS = ["brave", "deepseek", "exa", "tavily"];';

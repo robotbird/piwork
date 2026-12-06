@@ -50,6 +50,17 @@ import {
 } from "@/lib/search/policy";
 import { productionSearchDeps } from "@/lib/search/runtime";
 import type { SearchSettingsPatch } from "./search-settings-schema";
+import type {
+  SearchChannelTestResult,
+  SearchChannelView,
+  SearchSettingsView,
+} from "./search-settings-view";
+
+export type {
+  SearchChannelTestResult,
+  SearchChannelView,
+  SearchSettingsView,
+} from "./search-settings-view";
 
 /**
  * Admin domain of the managed web search (design doc §4, §7.2): the status
@@ -101,71 +112,6 @@ export class SearchChannelNotFoundError extends Error {
     this.name = "SearchChannelNotFoundError";
   }
 }
-
-export type SearchChannelView = {
-  /** Availability of the channel's implementation (design doc §4.4). */
-  access: "incomplete" | "not_installed" | "ready";
-  /** Read-only limits of the adapter; they do not change with a diagnostic. */
-  capabilities: SearchAdapterCapabilities;
-  credential: {
-    /** Installation that lends its credential, for a `model-plugin` source. */
-    ref: string | null;
-    source: "dedicated" | "model-plugin";
-    status: SearchCredentialStatus;
-  };
-  diagnostic: {
-    durationMs: number | null;
-    /** Classified error of the latest diagnostic; never a provider body. */
-    errorCode: SearchErrorCode | null;
-    /** `changed`: the configuration or the credential changed since the test. */
-    status: "changed" | "failed" | "passed" | "untested";
-    testedAt: Date | null;
-  };
-  enabled: boolean;
-  id: SearchAdapterType;
-  /** The pinned provider and package of the plugin channel; nothing else. */
-  publicConfig: { package?: string; provider?: string };
-  revision: number;
-  /** First failing check of the local "currently valid" rule; null when valid. */
-  reason: SearchErrorCode | null;
-  valid: boolean;
-};
-
-export type SearchSettingsView = {
-  /** One row per adapter type, whether or not it was ever saved. */
-  channels: SearchChannelView[];
-  /** Installations an admin may reference for a channel credential. */
-  credentialRefs: {
-    credentialsConfigured: boolean;
-    displayName: string;
-    enabled: boolean;
-    id: string;
-  }[];
-  /** Null until the first save. */
-  policy: {
-    enabled: boolean;
-    fallbackChannelId: SearchAdapterType | null;
-    fallbackEnabled: boolean;
-    primaryChannelId: SearchAdapterType | null;
-  } | null;
-  revision: number;
-  /** `needs_attention`: switched on but the primary is not valid (design doc §4.4). */
-  status: "disabled" | "needs_attention" | "ready";
-  updatedAt: Date | null;
-};
-
-export type SearchChannelTestResult = {
-  /** False when the channel changed during the test, so the result was not recorded. */
-  applied: boolean;
-  /** Revision of the channel row that was tested. */
-  channelRevision: number;
-  durationMs: number;
-  /** Classified error; never a provider body. */
-  errorCode: SearchErrorCode | null;
-  /** Provider that served the diagnostic, as far as the adapter can confirm. */
-  provider: string | null;
-  status: "failed" | "passed";
-};
 
 export type SearchSettingsAdminDeps = SearchGatewayDeps & {
   /** Credential dimension of the status view; never includes the key. */
@@ -305,6 +251,7 @@ function toChannelView(
     tested &&
     (row.testedRevision !== row.revision ||
       row.testedCredentialVersion !== credentialVersion);
+  const testedAt = row.testedAt === null ? null : row.testedAt.toISOString();
   const { package: packageName, provider } = row.publicConfig;
   const state = evaluateSearchChannel(row, {
     accessReady: checks.accessReady,
@@ -326,10 +273,11 @@ function toChannelView(
           ? "changed"
           : (row.testStatus as "failed" | "passed")
         : "untested",
-      testedAt: tested ? row.testedAt : null,
+      testedAt: tested ? testedAt : null,
     },
     enabled: row.enabled,
     id: row.id,
+    providers: row.id === PLUGIN_CHANNEL ? [...PI_WEB_ACCESS_PROVIDERS] : [],
     publicConfig:
       row.id === PLUGIN_CHANNEL
         ? {
@@ -401,7 +349,7 @@ export async function getSearchSettingsView(
         ? "ready"
         : "needs_attention"
       : "disabled",
-    updatedAt: stamp?.updatedAt ?? null,
+    updatedAt: stamp?.updatedAt.toISOString() ?? null,
   };
 }
 

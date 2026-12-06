@@ -33,6 +33,7 @@
     "test:roles:http": "node --conditions=react-server --import tsx tests/e2e/role-policies-http.mts",
     "test:sandbox:settings": "node --conditions=react-server --import tsx --test tests/unit/admin/sandbox-settings.test.ts tests/unit/runtime/backends/sandbox-rpc.test.ts",
     "test:sandbox:settings:ui": "node --import tsx tests/e2e/sandbox-settings-ui.mts",
+    "test:search:settings:ui": "node --import tsx tests/e2e/search-settings-ui.mts",
     "test:sandbox:settings:db": "node --conditions=react-server --import tsx --test --test-force-exit tests/unit/db/sandbox-settings-queries.test.ts",
     "test:projects:sources": "node --conditions=react-server --import tsx --test tests/unit/ai/project-source-files.test.ts",
     "test:projects:documents": "node --conditions=react-server --import tsx --test tests/unit/ai/project-document-inputs.test.ts tests/unit/ai/project-source-files.test.ts tests/unit/ai/attachments.test.ts tests/unit/runtime/backends/sandbox-rpc/project-sources.test.ts tests/unit/chat/automatic-routing.test.ts",

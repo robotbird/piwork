@@ -16,6 +16,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import type { SandboxRuntimeConfig } from "../runtime/sandbox";
+import { SEARCH_ADAPTER_TYPES } from "../search/adapter-types";
 
 export const user = pgTable("User", {
   createdAt: timestamp("createdAt").notNull().defaultNow(),
@@ -877,13 +878,8 @@ export const desktopLoginGrant = pgTable("DesktopLoginGrant", {
     .references(() => user.id, { onDelete: "cascade" }),
 });
 
-export const SEARCH_ADAPTER_TYPES = [
-  "deepseek",
-  "tavily",
-  "pi-web-access-mcp",
-] as const;
-
-export type SearchAdapterType = (typeof SEARCH_ADAPTER_TYPES)[number];
+export type { SearchAdapterType } from "../search/adapter-types";
+export { SEARCH_ADAPTER_TYPES } from "../search/adapter-types";
 
 /** Singleton policy for platform-managed web search; the only runtime source of truth. */
 export const searchSettings = pgTable("SearchSettings", {
