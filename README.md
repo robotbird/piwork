@@ -37,7 +37,7 @@
 - ⏰ **Scheduled tasks** — cron-style recurring agent tasks with run history
 - 🤝 **Chat collaboration** — share chats with teammates, live presence and typing indicators
 - 🏢 **Organization management** — members, departments, and roles with per-role model permissions and token quotas
-- 🔍 **Optional web search** — integrate [Tavily](https://tavily.com) as a platform-hosted search tool, or enable the [pi-web-access](https://github.com/nicobailon/pi-web-access) Pi package (keyless DuckDuckGo and more) via the extension runtime
+- 🔍 **Optional web search** — web search configured in one place: direct [DeepSeek](https://platform.deepseek.com) and [Tavily](https://tavily.com) channels, or [pi-web-access](https://github.com/nicobailon/pi-web-access) as a managed channel, with a fallback channel and connection tests
 - 🌐 **Internationalization** — English and Simplified Chinese UI
 
 <p align="right">(<a href="#readme-top">back to top ⬆️</a>)</p>
@@ -142,12 +142,19 @@ PIWORK_SANDBOX_CLI_PATH=/opt/pi/node_modules/@earendil-works/pi-coding-agent/dis
 
 </details>
 
+### Web search (optional)
+
+Configure the switch, the primary and fallback channels and each channel's credential under **Admin → General settings → Web search**. The first release ships three channels: DeepSeek, Tavily and Pi Web Access. Credentials are stored encrypted in the database and never enter a sandbox; changes apply to new sessions without a restart. Lightweight, execution and sandbox sessions and scheduled tasks all share this one configuration. Search stays off until it is configured.
+
+When upgrading from the old environment variables, run the database migration first, then `pnpm search:migrate` to see the migration plan (read-only, no keys printed) and `pnpm search:migrate --apply` to save it. An existing configuration is never overwritten. `PIWORK_WEB_SEARCH_ENABLED`, `PIWORK_SEARCH_PROVIDER`, `PIWORK_WEB_SEARCH_PACKAGES`, `PIWORK_WEB_ACCESS_PASS_ENV` and `TAVILY_API_KEY` are no longer read at runtime.
+
 ### Testing
 
 ```bash
 pnpm exec tsc --noEmit   # type check
 pnpm test:unit           # unit tests
 pnpm test:runtime        # runtime tests
+pnpm test:search         # web search: gateway, admin API and channel adapters
 pnpm test:runtime:db     # DB tests (needs local PostgreSQL)
 pnpm test                # Playwright E2E
 pnpm check               # lint (Biome via Ultracite)

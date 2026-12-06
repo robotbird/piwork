@@ -37,7 +37,7 @@
 - ⏰ **定时任务** —— cron 周期任务与运行历史
 - 🤝 **聊天协作** —— 与同事分享对话，实时 presence 与输入状态
 - 🏢 **组织管理** —— 成员、部门与角色，支持按角色的模型权限与 Token 额度
-- 🔍 **可选联网搜索** —— 集成 [Tavily](https://tavily.com) 作为平台侧搜索工具，或经扩展运行时启用 [pi-web-access](https://github.com/nicobailon/pi-web-access) Pi 插件（支持免 key 的 DuckDuckGo 等）
+- 🔍 **可选联网搜索** —— 后台统一配置的联网搜索：[DeepSeek](https://platform.deepseek.com)、[Tavily](https://tavily.com) 直连通道，或把 [pi-web-access](https://github.com/nicobailon/pi-web-access) 作为受管通道；支持主备通道与连接测试
 - 🌐 **国际化** —— 简体中文与英文界面
 
 <p align="right">(<a href="#readme-top">回到顶部 ⬆️</a>)</p>
@@ -142,12 +142,19 @@ PIWORK_SANDBOX_CLI_PATH=/opt/pi/node_modules/@earendil-works/pi-coding-agent/dis
 
 </details>
 
+### 联网搜索（可选）
+
+在 **管理 → 通用设置 → 联网搜索** 中配置总开关、主通道与备用通道，以及每个通道的凭据。首版提供 DeepSeek、Tavily 和 Pi Web Access 三个通道：凭据加密保存在数据库，不进入沙箱；保存后对新会话生效，无需重启。轻量会话、执行会话、沙箱会话和定时任务共用这一份配置。未配置时搜索保持关闭。
+
+从旧的环境变量配置升级时，先完成数据库迁移，再运行 `pnpm search:migrate` 查看迁移方案（只读，不输出密钥），确认后用 `pnpm search:migrate --apply` 保存；已有的后台配置不会被覆盖。`PIWORK_WEB_SEARCH_ENABLED`、`PIWORK_SEARCH_PROVIDER`、`PIWORK_WEB_SEARCH_PACKAGES`、`PIWORK_WEB_ACCESS_PASS_ENV` 和 `TAVILY_API_KEY` 不再在运行时读取。
+
 ### 测试
 
 ```bash
 pnpm exec tsc --noEmit   # 类型检查
 pnpm test:unit           # 单元测试
 pnpm test:runtime        # runtime 测试
+pnpm test:search         # 联网搜索：网关、后台接口与通道适配
 pnpm test:runtime:db     # DB 测试（需本地 PostgreSQL）
 pnpm test                # Playwright E2E
 pnpm check               # lint（Biome / Ultracite）
