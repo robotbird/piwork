@@ -47,6 +47,31 @@ export function validSearchChannel(): SearchChannelState {
   return { reason: null, valid: true };
 }
 
+/**
+ * The channel row as it looks before any save. The table only holds channels
+ * an admin has saved, while the admin view and the save merge need all three.
+ */
+export function defaultSearchChannel(
+  id: SearchAdapterType
+): SearchChannelRecord {
+  return {
+    credentialRef: null,
+    credentialSource: "dedicated",
+    credentialVersion: 0,
+    enabled: false,
+    encryptedCredentials: null,
+    id,
+    publicConfig: {},
+    revision: 0,
+    testDurationMs: null,
+    testErrorCode: null,
+    testedAt: null,
+    testedCredentialVersion: null,
+    testedRevision: null,
+    testStatus: null,
+  };
+}
+
 /** The Pi Web Access channel must pin exactly one provider from this list. */
 export const PI_WEB_ACCESS_PROVIDERS = [
   "brave",

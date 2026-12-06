@@ -13,7 +13,7 @@ import { SearchError } from "../errors";
 import type { PiWebAccessProvider } from "../policy";
 import { SEARCH_MAX_QUERY_LENGTH } from "../protocol";
 import { buildDeepSeekQuery, DEEPSEEK_MAX_QUERY_LENGTH } from "./deepseek";
-import type { SearchAdapter } from "./types";
+import type { SearchAdapter, SearchAdapterCapabilities } from "./types";
 
 /**
  * Managed adapter for the installed Pi Web Access plugin. The plugin's own
@@ -56,6 +56,28 @@ function pluginFailure(error: unknown, aborted: boolean): SearchError {
   return new SearchError("provider_unavailable");
 }
 
+/** Capability declaration of the pinned provider; independent of the credential. */
+export function piWebAccessCapabilities(
+  provider: PiWebAccessProvider
+): SearchAdapterCapabilities {
+  const spec = PI_WEB_ACCESS_PROVIDER_SPECS[provider];
+  return {
+    // The plugin turns an array-shaped query into several concurrent searches.
+    expandsBracketedQuery: true,
+    hasPublishedDates: false,
+    internalRetry: spec.internalRetry,
+    // Not observable through MCP; recorded as the declared bound.
+    maxExternalRequests: spec.maxExternalRequests,
+    // DeepSeek counts the date operators it adds towards its own query limit.
+    maxQueryLength:
+      provider === "deepseek"
+        ? DEEPSEEK_MAX_QUERY_LENGTH
+        : SEARCH_MAX_QUERY_LENGTH,
+    recency: spec.recency,
+    timeoutMs: PI_WEB_ACCESS_TIMEOUT_MS,
+  };
+}
+
 export function createPiWebAccessAdapter(options: {
   credential: SearchCredential;
   packageName?: string;
@@ -71,21 +93,7 @@ export function createPiWebAccessAdapter(options: {
     provider: options.provider,
   };
   return {
-    capabilities: {
-      // The plugin turns an array-shaped query into several concurrent searches.
-      expandsBracketedQuery: true,
-      hasPublishedDates: false,
-      internalRetry: spec.internalRetry,
-      // Not observable through MCP; recorded as the declared bound.
-      maxExternalRequests: spec.maxExternalRequests,
-      // DeepSeek counts the date operators it adds towards its own query limit.
-      maxQueryLength:
-        options.provider === "deepseek"
-          ? DEEPSEEK_MAX_QUERY_LENGTH
-          : SEARCH_MAX_QUERY_LENGTH,
-      recency: spec.recency,
-      timeoutMs: PI_WEB_ACCESS_TIMEOUT_MS,
-    },
+    capabilities: piWebAccessCapabilities(options.provider),
     async search({ apiKey, limit, query, recency, signal }) {
       if (options.provider === "deepseek") {
         // The plugin rejects this before requesting; raise the clear class here.

@@ -189,12 +189,25 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 /**
- * Records a diagnostic only when the channel still has the configuration and
- * credential versions that were tested. Returns false when the result is stale.
+ * Records a diagnostic only when the channel row still has the configuration
+ * revision and the credential version it had when the test started; a result
+ * that arrives after a save is discarded rather than attached to the newer
+ * configuration. Returns false when the result is stale.
+ *
+ * `credentialVersion` is stored as the version of the credential that was
+ * tested. For a dedicated credential it equals the row's version; for a
+ * referenced model plugin it is derived from the installation, so a rotated
+ * plugin key marks the diagnostic as outdated without a channel save.
  */
 export async function recordSearchChannelTest(
   channelId: SearchAdapterType,
-  tested: { credentialVersion: number; revision: number },
+  tested: {
+    /** The row's `credentialVersion` when the test started; guards the update. */
+    channelCredentialVersion: number;
+    /** Null when the diagnostic stopped before any credential was resolved. */
+    credentialVersion: number | null;
+    revision: number;
+  },
   result: {
     durationMs: number;
     errorCode: string | null;
@@ -216,11 +229,56 @@ export async function recordSearchChannelTest(
       and(
         eq(searchChannel.id, channelId),
         eq(searchChannel.revision, tested.revision),
-        eq(searchChannel.credentialVersion, tested.credentialVersion)
+        eq(searchChannel.credentialVersion, tested.channelCredentialVersion)
       )
     )
     .returning({ id: searchChannel.id });
   return rows.length > 0;
+}
+
+/** When the policy was last saved; null before the first save. */
+export async function loadSearchSettingsStamp(): Promise<{
+  updatedAt: Date;
+  updatedBy: string | null;
+} | null> {
+  const [row] = await getDb()
+    .select({
+      updatedAt: searchSettings.updatedAt,
+      updatedBy: searchSettings.updatedBy,
+    })
+    .from(searchSettings)
+    .where(eq(searchSettings.id, SETTINGS_ID))
+    .limit(1);
+  return row ?? null;
+}
+
+/** What an admin may see of an installation that can lend its credential. */
+export type SearchCredentialRefOption = Pick<
+  ModelProviderPluginRecord,
+  | "credentialsConfigured"
+  | "displayName"
+  | "enabled"
+  | "id"
+  | "providerKey"
+  | "updatedAt"
+>;
+
+/** Installations of one provider, the only ones a channel may reference. */
+export function loadSearchCredentialRefOptions(
+  providerKey: string
+): Promise<SearchCredentialRefOption[]> {
+  return getDb()
+    .select({
+      credentialsConfigured: modelProviderPlugin.credentialsConfigured,
+      displayName: modelProviderPlugin.displayName,
+      enabled: modelProviderPlugin.enabled,
+      id: modelProviderPlugin.id,
+      providerKey: modelProviderPlugin.providerKey,
+      updatedAt: modelProviderPlugin.updatedAt,
+    })
+    .from(modelProviderPlugin)
+    .where(eq(modelProviderPlugin.providerKey, providerKey))
+    .orderBy(asc(modelProviderPlugin.displayName));
 }
 
 export type NewSearchCallRecord = typeof searchCallRecord.$inferInsert;

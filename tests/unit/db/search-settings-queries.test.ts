@@ -5,8 +5,10 @@ import test from "node:test";
 import { sql } from "drizzle-orm";
 import { getDb } from "../../../lib/db/client";
 import {
+  loadSearchCredentialRefOptions,
   loadSearchCredentialRefs,
   loadSearchPolicySnapshot,
+  loadSearchSettingsStamp,
   recordSearchCalls,
   recordSearchChannelTest,
   type SearchChannelSave,
@@ -115,6 +117,25 @@ test("search settings persist atomically with revision checks, credential operat
     );
     assert.equal(policyRows[0].updatedBy, userId);
 
+    // The admin view reads who saved last and which installations of one
+    // provider a channel may reference; other providers are never offered.
+    const stamp = await loadSearchSettingsStamp();
+    assert.equal(stamp?.updatedBy, userId);
+    assert.ok(stamp?.updatedAt instanceof Date);
+    await db.execute(
+      sql`UPDATE "ModelProviderPlugin" SET "providerKey" = 'deepseek', "displayName" = 'DeepSeek' WHERE "id" = ${pluginId}`
+    );
+    const options = await loadSearchCredentialRefOptions("deepseek");
+    assert.deepEqual(
+      options.map((option) => ({
+        displayName: option.displayName,
+        id: option.id,
+        providerKey: option.providerKey,
+      })),
+      [{ displayName: "DeepSeek", id: pluginId, providerKey: "deepseek" }]
+    );
+    assert.deepEqual(await loadSearchCredentialRefOptions("openai"), []);
+
     // A stale expected revision is a conflict, never a silent overwrite.
     await assert.rejects(
       saveSearchPolicy({
@@ -154,7 +175,7 @@ test("search settings persist atomically with revision checks, credential operat
     assert.equal(
       await recordSearchChannelTest(
         "tavily",
-        { credentialVersion: 1, revision: 2 },
+        { channelCredentialVersion: 1, credentialVersion: 1, revision: 2 },
         { durationMs: 12, errorCode: null, status: "passed" }
       ),
       true
@@ -162,7 +183,7 @@ test("search settings persist atomically with revision checks, credential operat
     assert.equal(
       await recordSearchChannelTest(
         "tavily",
-        { credentialVersion: 1, revision: 1 },
+        { channelCredentialVersion: 1, credentialVersion: 1, revision: 1 },
         { durationMs: 1, errorCode: "stale", status: "failed" }
       ),
       false
@@ -172,6 +193,19 @@ test("search settings persist atomically with revision checks, credential operat
     assert.equal(snapshot.channels[0]?.testErrorCode, null);
     assert.equal(snapshot.channels[0]?.testedRevision, 2);
     assert.equal(snapshot.channels[0]?.revision, 2);
+    // The stored diagnostic names the credential version that was tested; the
+    // row guard is the row's own version, so a plugin-derived version is kept.
+    assert.equal(
+      await recordSearchChannelTest(
+        "tavily",
+        { channelCredentialVersion: 1, credentialVersion: 7, revision: 2 },
+        { durationMs: 5, errorCode: null, status: "failed" }
+      ),
+      true
+    );
+    snapshot = await loadSearchPolicySnapshot();
+    assert.equal(snapshot.channels[0]?.testedCredentialVersion, 7);
+    assert.equal(snapshot.channels[0]?.credentialVersion, 1);
 
     // "clear" removes the credential and advances its version.
     await saveSearchPolicy({
