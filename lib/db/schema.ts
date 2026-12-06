@@ -876,3 +876,83 @@ export const desktopLoginGrant = pgTable("DesktopLoginGrant", {
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
 });
+
+export const SEARCH_ADAPTER_TYPES = [
+  "deepseek",
+  "tavily",
+  "pi-web-access-mcp",
+] as const;
+
+export type SearchAdapterType = (typeof SEARCH_ADAPTER_TYPES)[number];
+
+/** Singleton policy for platform-managed web search; the only runtime source of truth. */
+export const searchSettings = pgTable("SearchSettings", {
+  enabled: boolean("enabled").notNull().default(false),
+  fallbackChannelId: varchar("fallbackChannelId", { length: 32 }),
+  fallbackEnabled: boolean("fallbackEnabled").notNull().default(false),
+  id: varchar("id", { length: 32 }).primaryKey().notNull(),
+  primaryChannelId: varchar("primaryChannelId", { length: 32 }),
+  revision: integer("revision").notNull().default(0),
+  updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  updatedBy: uuid("updatedBy").references(() => user.id, {
+    onDelete: "set null",
+  }),
+});
+
+/** One channel per adapter type: the primary key is the adapter type itself. */
+export const searchChannel = pgTable("SearchChannel", {
+  credentialRef: uuid("credentialRef").references(
+    (): AnyPgColumn => modelProviderPlugin.id,
+    { onDelete: "set null" }
+  ),
+  credentialSource: varchar("credentialSource", {
+    enum: ["dedicated", "model-plugin"],
+  })
+    .notNull()
+    .default("dedicated"),
+  /** Monotonic per credential change; diagnostics record the version they tested. */
+  credentialVersion: integer("credentialVersion").notNull().default(0),
+  enabled: boolean("enabled").notNull().default(false),
+  encryptedCredentials: text("encryptedCredentials"),
+  id: varchar("id", { enum: [...SEARCH_ADAPTER_TYPES], length: 32 })
+    .primaryKey()
+    .notNull(),
+  publicConfig: json("publicConfig")
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  /** Bumps on configuration changes only; diagnostics never touch it. */
+  revision: integer("revision").notNull().default(0),
+  testDurationMs: integer("testDurationMs"),
+  testErrorCode: varchar("testErrorCode", { length: 64 }),
+  testedAt: timestamp("testedAt"),
+  testedCredentialVersion: integer("testedCredentialVersion"),
+  testedRevision: integer("testedRevision"),
+  testStatus: varchar("testStatus", { enum: ["passed", "failed"] }),
+});
+
+export type SearchChannelRecord = InferSelectModel<typeof searchChannel>;
+
+/** Per-attempt metadata for managed web search; never query text, result bodies or credentials. */
+export const searchCallRecord = pgTable(
+  "SearchCallRecord",
+  {
+    actualProvider: varchar("actualProvider", { length: 64 }),
+    attempt: integer("attempt").notNull(),
+    channelId: varchar("channelId", { length: 32 }),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    durationMs: integer("durationMs").notNull(),
+    errorCode: varchar("errorCode", { length: 64 }),
+    externalRequests: integer("externalRequests"),
+    id: uuid("id").primaryKey().notNull().defaultRandom(),
+    lane: varchar("lane", { length: 32 }).notNull(),
+    policyRevision: integer("policyRevision").notNull(),
+    resultCount: integer("resultCount").notNull(),
+    runId: varchar("runId", { length: 64 }).notNull(),
+    status: varchar("status", { enum: ["passed", "failed"] }).notNull(),
+    toolCallId: varchar("toolCallId", { length: 128 }),
+  },
+  (table) => ({
+    createdIdx: index("SearchCallRecord_created_idx").on(table.createdAt),
+  })
+);
