@@ -46,6 +46,7 @@ jobs:
       - name: Package deployment artifact
         run: |
           # Write outside the source directory to avoid archiving a changing file.
+          # docs/architecture is git-ignored; the exclude keeps a force-added copy out of the artifact.
           tar -czf /tmp/piwork.tar.gz \
             --exclude='./node_modules' \
             --exclude='./.git' \
@@ -53,6 +54,7 @@ jobs:
             --exclude='./.env.local' \
             --exclude='./.env' \
             --exclude='./.next/dev' \
+            --exclude='./docs/architecture' \
             --exclude='._*' \
             .
           mv /tmp/piwork.tar.gz piwork.tar.gz

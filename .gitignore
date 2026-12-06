@@ -42,5 +42,8 @@ packages/model-provider-sdk/dist/
 .husky/
 .pi/
 
+# Generated architecture diagrams (large exports, regenerated locally)
+/docs/architecture/
+
 # Never commit database backups
 /piwork-db-backup-*.tar.gz
