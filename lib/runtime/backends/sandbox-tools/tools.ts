@@ -154,7 +154,9 @@ export function createSandboxTools(options: {
             operations: {
               access: async (target) => {
                 if (!(await fs.stat(target, signal))) {
-                  throw new Error("File not found");
+                  throw Object.assign(new Error("File not found"), {
+                    code: "ENOENT",
+                  });
                 }
               },
               readFile: async (target) => {

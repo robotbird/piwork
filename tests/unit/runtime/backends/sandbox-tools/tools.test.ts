@@ -107,6 +107,29 @@ test("tools: write/read/edit preserve Pi multi-edit and unified diff semantics",
   assert.deepEqual(authorized, ["write", "read", "edit", "read"]);
 });
 
+test("tools: edit prefers literal @ and Unicode spaces before falling back to plain spaces", async (t) => {
+  const { tool } = fixture(t);
+  const plain = "@notes/a b.txt";
+  const exact = "@notes/a\u3000b.txt";
+  const edit = (id: string, newText: string) =>
+    tool("edit").execute(id, {
+      edits: [{ newText, oldText: "original" }],
+      path: exact,
+    });
+  await tool("write").execute("w1", { content: "original", path: plain });
+  await edit("e1", "fallback");
+  await tool("write").execute("w2", { content: "original", path: exact });
+  await edit("e2", "literal");
+  assert.equal(
+    text(await tool("read").execute("r1", { path: plain })),
+    "fallback"
+  );
+  assert.equal(
+    text(await tool("read").execute("r2", { path: exact })),
+    "literal"
+  );
+});
+
 test("tools: ambiguous/overlapping edits fail without altering the file", async (t) => {
   const { tool } = await fixture(t);
   await tool("write").execute("w1", {
