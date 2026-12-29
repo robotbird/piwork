@@ -2,7 +2,6 @@
 
 import {
   BookOpenTextIcon,
-  BoxIcon,
   FileArchiveIcon,
   MoreHorizontalIcon,
   PackagePlusIcon,
@@ -24,6 +23,7 @@ import {
   type SkillBrowseTarget,
   SkillContentBrowser,
 } from "@/components/admin/skill-content-browser";
+import { SkillIcon } from "@/components/admin/skill-icons";
 import { SkillLinkInstaller } from "@/components/admin/skill-link-installer";
 import { usePreferences } from "@/components/preferences-provider";
 import {
@@ -52,6 +52,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { getCatalogSkillIcon } from "@/lib/ai/skill-catalog";
 import { SKILL_LIMIT_MB } from "@/lib/ai/skill-limits";
 import { cn } from "@/lib/utils";
 
@@ -586,14 +587,11 @@ function SkillRow({
     <tr className="border-t border-border/70 align-middle transition-colors hover:bg-muted/30">
       <td className="px-4 py-3.5">
         <div className="flex items-center gap-3">
-          <span
-            className={cn(
-              "grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card",
-              skill.enabled ? "text-primary" : "text-muted-foreground"
-            )}
-          >
-            <BoxIcon className="size-4" />
-          </span>
+          <SkillIcon
+            className={skill.enabled ? undefined : "opacity-55 saturate-50"}
+            icon={getCatalogSkillIcon(skill.name)}
+            size={36}
+          />
           <div className="min-w-0">
             <div className="flex min-w-0 items-center gap-2">
               <button

@@ -9,7 +9,6 @@ import {
 } from "date-fns";
 import { enUS, zhCN } from "date-fns/locale";
 import {
-  ActivityIcon,
   ArrowRightIcon,
   BoxIcon,
   CheckCircle2Icon,
@@ -17,21 +16,20 @@ import {
   CircleIcon,
   DatabaseIcon,
   FileBarChartIcon,
-  FileTextIcon,
   PackageCheckIcon,
-  PresentationIcon,
   RefreshCwIcon,
-  SearchCheckIcon,
   UsersIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EChartsChart } from "@/components/admin/echarts-chart";
+import { SkillIcon } from "@/components/admin/skill-icons";
 import { usePreferences } from "@/components/preferences-provider";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { AdminOverview } from "@/lib/admin/overview";
+import { getCatalogSkillIcon } from "@/lib/ai/skill-catalog";
 import { getChartTheme } from "@/lib/chart-theme";
 import { cn } from "@/lib/utils";
 
@@ -52,14 +50,6 @@ type OverviewServiceStatus =
   | "unknown";
 
 const panelClass = "rounded-xl border border-border bg-card";
-
-const SKILL_ICONS = [
-  ActivityIcon,
-  PresentationIcon,
-  FileTextIcon,
-  SearchCheckIcon,
-  UsersIcon,
-] as const;
 
 const RUN_STATUS_META: Record<
   OverviewRunStatus,
@@ -795,42 +785,33 @@ export function DashboardOverview({
                   {t("dashboard.noData")}
                 </li>
               ) : (
-                overview.skills.map((item, index) => {
-                  const Icon = SKILL_ICONS[index % SKILL_ICONS.length];
-                  return (
-                    <li
-                      className="flex h-[49px] items-center gap-3"
-                      key={item.name}
-                    >
-                      <span className="w-3 text-xs text-muted-foreground">
-                        {index + 1}
+                overview.skills.map((item, index) => (
+                  <li
+                    className="flex h-[49px] items-center gap-3"
+                    key={item.name}
+                  >
+                    <span className="w-3 text-xs text-muted-foreground">
+                      {index + 1}
+                    </span>
+                    <SkillIcon
+                      icon={getCatalogSkillIcon(item.name)}
+                      size={30}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <strong className="block truncate text-xs font-medium text-foreground">
+                        {item.displayName}
+                      </strong>
+                      <span className="block truncate text-[10px] text-muted-foreground">
+                        {item.description}
                       </span>
-                      <span
-                        className={cn(
-                          "grid size-8 place-items-center rounded-md",
-                          index === 0
-                            ? "text-primary bg-primary/10"
-                            : "text-foreground bg-muted"
-                        )}
-                      >
-                        <Icon className="size-4" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <strong className="block truncate text-xs font-medium text-foreground">
-                          {item.displayName}
-                        </strong>
-                        <span className="block truncate text-[10px] text-muted-foreground">
-                          {item.description}
-                        </span>
-                      </span>
-                      <span className="text-xs font-medium text-foreground">
-                        {item.enabled
-                          ? item.version || "—"
-                          : t("dashboard.statusDisabled")}
-                      </span>
-                    </li>
-                  );
-                })
+                    </span>
+                    <span className="text-xs font-medium text-foreground">
+                      {item.enabled
+                        ? item.version || "—"
+                        : t("dashboard.statusDisabled")}
+                    </span>
+                  </li>
+                ))
               )}
             </ol>
           </article>
