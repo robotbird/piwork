@@ -5,6 +5,16 @@
 piwork 模型供应商插件（TypeScript），由 Dify 官方插件
 `langgenius/tongyi 0.2.22`（`llm/langgenius-tongyi_0.2.22`）迁移而来。
 
+## 1.0.1 更新
+
+- 新增 `qwen4-max` 正式版，支持思考、工具调用和图片输入，置于对话目录首位。
+- 按[百炼官方模型文档](https://help.aliyun.com/en/model-studio/qwen4-max)
+  （2026-12-14 核对）登记 1,000,000 Token 上下文；非思考输出上限
+  131,072 Token，思考模式合计输出上限 262,144 Token。
+- 北京区按每百万 Token 输入 10 元、输出 30 元登记。沿用插件现有的
+  4096 默认输出配置和 Pi 官方 Qwen 思考开关适配；参数规则仅描述供应商
+  能力，推理强度仍沿用现有运行时行为，不单独发送 `reasoning_effort`。
+
 ## 迁移对照
 
 | Dify 内容 | 本插件对应物 |

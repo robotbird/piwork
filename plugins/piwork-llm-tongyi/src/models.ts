@@ -4,11 +4,99 @@ import type {
 } from "@piwork/model-provider-sdk";
 
 /**
- * piwork-llm-tongyi 模型目录：由 Dify langgenius-tongyi_0.2.22 的
- * models/llm/*.yaml 迁移而来（98 个对话模型，按 _position.yaml 排序）。
- * 价格已按 Dify pricing unit 折算为每百万 token；汇率与刊例价以供应商官网为准。
+ * Catalog migrated from Dify langgenius-tongyi_0.2.22, with newer models
+ * added from official DashScope documentation. Prices are per million tokens.
  */
 export const modelCatalog: ProviderChatModelDefinition[] = [
+  {
+    features: {
+      reasoning: true,
+      streamToolCall: true,
+      toolCall: true,
+      vision: true,
+    },
+    label: {
+      en: "qwen4-max",
+      "zh-CN": "qwen4-max",
+    },
+    modelId: "qwen4-max",
+    modelType: "llm",
+    parameterRules: [
+      {
+        default: 1,
+        help: {
+          en: "Controls generation randomness. The provider defaults to 1.0 in thinking mode and 0.7 in non-thinking mode.",
+          "zh-CN":
+            "控制生成随机性。供应商默认值为思考模式 1.0、非思考模式 0.7。",
+        },
+        name: "temperature",
+        type: "float",
+      },
+      {
+        default: 262_144,
+        help: {
+          en: "Maximum total tokens for reasoning and the answer. Non-thinking mode supports up to 131072 tokens.",
+          "zh-CN":
+            "思考与回复合计的最大 Token 数；非思考模式最多支持 131072 Token。",
+        },
+        max: 262_144,
+        min: 1,
+        name: "max_completion_tokens",
+        type: "int",
+      },
+      {
+        default: 0.95,
+        help: {
+          en: "Nucleus sampling threshold. The provider defaults to 0.95 in thinking mode and 0.8 in non-thinking mode.",
+          "zh-CN": "核采样阈值。供应商默认值为思考模式 0.95、非思考模式 0.8。",
+        },
+        name: "top_p",
+        type: "float",
+      },
+      {
+        default: 20,
+        name: "top_k",
+        type: "int",
+      },
+      {
+        default: true,
+        label: { en: "Thinking mode", "zh-CN": "思考模式" },
+        name: "enable_thinking",
+        type: "boolean",
+      },
+      {
+        default: "high",
+        label: { en: "Reasoning effort", "zh-CN": "推理强度" },
+        name: "reasoning_effort",
+        options: ["low", "high", "xhigh"],
+        type: "string",
+      },
+      {
+        default: 131_072,
+        label: { en: "Thinking budget", "zh-CN": "思考长度限制" },
+        max: 262_144,
+        min: 1,
+        name: "thinking_budget",
+        type: "int",
+      },
+      {
+        label: { en: "Response Format", "zh-CN": "回复格式" },
+        name: "response_format",
+        options: ["text", "json_object", "json_schema"],
+        type: "string",
+      },
+    ],
+    pricing: {
+      currency: "CNY",
+      input: 10,
+      output: 30,
+    },
+    properties: {
+      contextSize: 1_000_000,
+      defaultMaxTokens: 4096,
+      mode: "chat",
+    },
+  },
   {
     features: {
       reasoning: true,
