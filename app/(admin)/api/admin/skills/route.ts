@@ -5,12 +5,11 @@ import {
   loadManagedProjectSkillSummaries,
   registerManagedProjectSkill,
   setManagedProjectSkillEnabled,
+  syncSystemSkills,
 } from "@/lib/ai/managed-skills";
-import { getInstallableCatalogSkill } from "@/lib/ai/skill-catalog";
 import { parseSkillInstallLink } from "@/lib/ai/skill-install-link";
 import { SKILL_LIMIT_MB } from "@/lib/ai/skill-limits";
 import {
-  createProjectSkill,
   deleteProjectSkill,
   extractProjectSkillArchive,
   fetchSkillInstallArchive,
@@ -21,6 +20,7 @@ import {
   type ProjectSkillUploadFile,
   SkillArchiveDownloadError,
 } from "@/lib/ai/skills";
+import { localizeSystemSkillSummaries } from "@/lib/ai/system-skill-catalog";
 import { getUserById } from "@/lib/db/queries";
 import { ChatbotError } from "@/lib/errors";
 import { LocalizedError } from "@/lib/i18n/messages";
@@ -48,7 +48,14 @@ export async function GET() {
     return new ChatbotError("unauthorized:chat").toResponse();
   }
 
-  const { skills, diagnostics } = await loadManagedProjectSkillSummaries();
+  // The skills that ship with piwork are brought up to date on every view.
+  await syncSystemSkills().catch((error) => {
+    console.error("Failed to sync the built-in skills:", error);
+  });
+  const [{ skills, diagnostics }, t] = await Promise.all([
+    loadManagedProjectSkillSummaries(),
+    getTranslations(),
+  ]);
   return Response.json(
     {
       diagnostics: diagnostics.map(({ type, message, path }) => ({
@@ -57,7 +64,7 @@ export async function GET() {
         message,
         path,
       })),
-      skills,
+      skills: localizeSystemSkillSummaries(skills, (key) => t(key)),
     },
     { headers: { "Cache-Control": "no-store" } }
   );
@@ -73,43 +80,27 @@ export async function POST(request: Request) {
   let installedName: string | null = null;
   try {
     if (request.headers.get("content-type")?.includes("application/json")) {
-      const body = (await request.json()) as {
-        catalogSkillName?: unknown;
-        installUrl?: unknown;
-      };
-      if (typeof body.installUrl === "string" && body.installUrl.trim()) {
-        const link = parseSkillInstallLink(body.installUrl);
-        if (!link) {
-          return apiError(t("skillInstallUrlInvalid"));
-        }
-        let downloadedFiles: ProjectSkillUploadFile[];
-        try {
-          downloadedFiles = await fetchSkillInstallArchive(link);
-        } catch (error) {
-          // 下载类失败给统一提示；Skill 内容校验错误继续抛出，由外层 400 透出具体原因
-          if (!(error instanceof SkillArchiveDownloadError)) {
-            throw error;
-          }
-          console.error("Failed to download skill install link:", error);
-          return apiError(t("skillInstallDownloadFailed"), 502);
-        }
-        const installed = await installProjectSkill({ files: downloadedFiles });
-        installedName = installed.name;
-      } else if (typeof body.catalogSkillName === "string") {
-        const catalogSkill = getInstallableCatalogSkill(body.catalogSkillName);
-        if (!catalogSkill) {
-          return apiError(t("catalogSkillNotFound"), 404);
-        }
-        const created = await createProjectSkill({
-          description: catalogSkill.description,
-          displayName: catalogSkill.displayName,
-          instructions: catalogSkill.instructions,
-          name: catalogSkill.name,
-        });
-        installedName = created.name;
-      } else {
-        return apiError(t("catalogSkillNameRequired"));
+      const body = (await request.json()) as { installUrl?: unknown };
+      const link =
+        typeof body.installUrl === "string"
+          ? parseSkillInstallLink(body.installUrl)
+          : null;
+      if (!link) {
+        return apiError(t("skillInstallUrlInvalid"));
       }
+      let downloadedFiles: ProjectSkillUploadFile[];
+      try {
+        downloadedFiles = await fetchSkillInstallArchive(link);
+      } catch (error) {
+        // 下载类失败给统一提示；Skill 内容校验错误继续抛出，由外层 400 透出具体原因
+        if (!(error instanceof SkillArchiveDownloadError)) {
+          throw error;
+        }
+        console.error("Failed to download skill install link:", error);
+        return apiError(t("skillInstallDownloadFailed"), 502);
+      }
+      installedName = (await installProjectSkill({ files: downloadedFiles }))
+        .name;
     } else {
       const formData = await request.formData();
       const files = formData

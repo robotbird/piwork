@@ -146,8 +146,9 @@ export const skill = pgTable("Skill", {
   enabled: boolean("enabled").notNull().default(true),
   name: varchar("name", { length: 64 }).primaryKey().notNull(),
   relativePath: text("relativePath").notNull(),
+  /** `system`: ships with piwork and is synced from system-skills/ */
   source: varchar("source", {
-    enum: ["catalog", "pi-package", "upload"],
+    enum: ["pi-package", "system", "upload"],
   }).notNull(),
   /** 来源 pi 包的 source 标识（如 "npm:foo@1.0.0"）；卸载联动依据 */
   sourcePackage: varchar("sourcePackage", { length: 256 }),

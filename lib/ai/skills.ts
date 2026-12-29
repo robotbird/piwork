@@ -29,7 +29,6 @@ import {
 import { obj, opt, str } from "@earendil-works/pi-schema";
 import { unzipSync } from "fflate";
 import { LocalizedError } from "@/lib/i18n/messages";
-import { getInstallableCatalogSkill } from "./skill-catalog";
 import {
   formatSkillDisplayName,
   parseSkillDisplayName,
@@ -689,7 +688,13 @@ export function validateSkillName(name: string) {
   }
 }
 
-export type ProjectSkillSource = "catalog" | "pi-package" | "upload";
+export type ProjectSkillSource =
+  /** Extracted from an installed Pi package. */
+  | "pi-package"
+  /** Ships with piwork; see lib/ai/system-skills.ts. */
+  | "system"
+  /** Uploaded by an administrator. */
+  | "upload";
 
 export type ProjectSkillSummary = {
   description: string;
@@ -753,9 +758,7 @@ export async function loadProjectSkillSummaries(cwd = process.cwd()) {
         displayName: configuredName || formatSkillDisplayName(skill.name),
         enabled: !disabled.has(skill.name),
         name: skill.name,
-        source: getInstallableCatalogSkill(skill.name)
-          ? ("catalog" as const)
-          : ("upload" as const),
+        source: "upload" as const,
         version: parseSkillVersion(skillFile) ?? "",
       };
     })

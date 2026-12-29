@@ -17,9 +17,9 @@ export function buildSkillInstructionsPrompt(
       "For local PDF, Word, spreadsheet (including CSV/TSV), presentation, or mind-map content work, load office-routing first, then load the available specialist it selects before reading, editing, converting, or creating the file. This includes creating a formal document from supplied materials."
     );
   }
-  if (names.has("pdf")) {
+  if (names.has("pdf-reading")) {
     office.push(
-      "Use pdf for PDF reading, summarization, search, and questions about its contents; follow its documented extraction and page-checking workflow."
+      "Use pdf-reading for PDF reading, summarization, search, and questions about its contents; follow its documented extraction and page-checking workflow."
     );
   }
   if (names.has("office-documents")) {
@@ -36,25 +36,26 @@ export function buildSkillInstructionsPrompt(
   const images: string[] = [];
   if (names.has("image-processing")) {
     images.push(
-      "Use image-processing for local image operations such as background removal, resizing, and enhancement. Check its supported operations before choosing generative editing."
+      "Use image-processing for local operations on existing images, such as background removal, resizing, enhancement and watermark removal. Check its supported operations before choosing generative editing."
     );
   }
-  if (names.has("piwork-brand-design")) {
+  if (names.has("brand-design")) {
     images.push(
-      "For brand assets (logos, mascots, visual identity systems, and IP merchandise), load piwork-brand-design before generating images."
+      "For brand assets (logos, mascots, visual identity systems, and IP merchandise), load brand-design before generating images."
     );
   }
-  if (names.has("piwork-image-generation")) {
+  if (names.has("image-generation")) {
     images.push(
-      "For general image generation or generative editing (posters, illustrations, App icons, and ecommerce detail images), load piwork-image-generation before generating images. Brand-asset requests follow the brand workflow when available."
+      "For general image generation or generative editing (posters, illustrations, App icons, and ecommerce detail images), load image-generation before generating images. Brand-asset requests follow the brand workflow when available."
     );
   }
-  if (
-    names.has("piwork-creative-core") &&
-    (names.has("piwork-brand-design") || names.has("piwork-image-generation"))
-  ) {
+  // Name only the workflows that are available, never a missing skill.
+  const workflows = (["brand-design", "image-generation"] as const).filter(
+    (name) => names.has(name)
+  );
+  if (names.has("image-generation-core") && workflows.length) {
     images.push(
-      "The image-generation and brand workflows share piwork-creative-core; load it as a dependency before generating, and follow its scope and cost-confirmation rules without repeatedly asking for already authorized work."
+      `The ${workflows.join(" and ")} workflow${workflows.length > 1 ? "s share" : "shares"} image-generation-core; load it as a dependency before generating, and follow its scope and cost-confirmation rules without repeatedly asking for already authorized work.`
     );
   }
   if (images.length) {

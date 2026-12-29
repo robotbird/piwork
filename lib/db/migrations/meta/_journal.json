@@ -239,6 +239,13 @@
       "when": 1797033602000,
       "tag": "0033_search_credential_cleanup",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798541376960,
+      "tag": "0034_skill_source_catalog",
+      "breakpoints": true
     }
   ]
 }

@@ -33,7 +33,7 @@ export type SkillBrowseTarget = {
   description: string;
   displayName: string;
   name: string;
-  source: "catalog" | "pi-package" | "upload";
+  source: "pi-package" | "system" | "upload";
   version: string;
 };
 
@@ -379,8 +379,8 @@ export function SkillContentBrowser({
                 </div>
                 <DialogDescription className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                   <span>
-                    {skill.source === "catalog"
-                      ? t("skills.officialCatalog")
+                    {skill.source === "system"
+                      ? t("skills.sourceSystem")
                       : skill.source === "pi-package"
                         ? t("skills.piPackage")
                         : t("skills.uploaded")}
@@ -392,6 +392,11 @@ export function SkillContentBrowser({
                     <span>{t("skills.files", { count: fileCount })}</span>
                   ) : null}
                 </DialogDescription>
+                {skill.source === "system" ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {t("skills.systemSkillNote")}
+                  </p>
+                ) : null}
               </div>
             </DialogHeader>
 

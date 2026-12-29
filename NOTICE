@@ -10,6 +10,10 @@ This product is derived in part from the Vercel AI Chatbot template
 (https://github.com/vercel/ai-chatbot), Copyright 2024 Vercel, Inc.,
 used under the Apache License, Version 2.0.
 
+The system-skills/skill-creator skill is derived from the Anthropic skills
+collection (https://github.com/anthropics/skills), Copyright Anthropic, PBC,
+used under the Apache License, Version 2.0.
+
 Model catalogs and provider icons in plugins/piwork-llm-* are derived
 in part from the Dify official plugins
 (https://github.com/langgenius/dify-official-plugins), including

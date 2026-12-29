@@ -60,7 +60,7 @@ type SkillSummary = {
   displayName: string;
   enabled: boolean;
   name: string;
-  source: "catalog" | "pi-package" | "upload";
+  source: "pi-package" | "system" | "upload";
   version: string;
 };
 
@@ -613,6 +613,11 @@ function SkillRow({
             <p className="mt-0.5 line-clamp-1 text-[13px] leading-5 text-muted-foreground">
               {t(skill.description)}
             </p>
+            {skill.source === "system" ? (
+              <p className="mt-0.5 text-[12px] leading-5 text-muted-foreground">
+                {t("skills.systemSkillNote")}
+              </p>
+            ) : null}
           </div>
         </div>
       </td>
@@ -626,8 +631,8 @@ function SkillRow({
         )}
       </td>
       <td className="px-4 py-3.5 whitespace-nowrap text-[13px] text-muted-foreground">
-        {skill.source === "catalog"
-          ? t("skills.officialCatalog")
+        {skill.source === "system"
+          ? t("skills.sourceSystem")
           : skill.source === "pi-package"
             ? t("skills.piPackage")
             : t("skills.uploaded")}
@@ -666,14 +671,16 @@ function SkillRow({
               <BookOpenTextIcon />
               <span>{t("skills.browseFiles")}</span>
             </DropdownMenuItem>
-            <DropdownMenuItem
-              className="cursor-pointer"
-              onClick={handleDelete}
-              variant="destructive"
-            >
-              <Trash2Icon />
-              <span>{t("common.delete")}</span>
-            </DropdownMenuItem>
+            {skill.source === "system" ? null : (
+              <DropdownMenuItem
+                className="cursor-pointer"
+                onClick={handleDelete}
+                variant="destructive"
+              >
+                <Trash2Icon />
+                <span>{t("common.delete")}</span>
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </td>

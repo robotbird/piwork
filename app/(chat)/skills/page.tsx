@@ -1,7 +1,7 @@
 import { Suspense } from "react";
-import { SkillMarketplace } from "@/components/chat/skill-marketplace";
+import { SkillList } from "@/components/chat/skill-list";
 import { loadManagedProjectSkillSummaries } from "@/lib/ai/managed-skills";
-import { publicSkillCatalog } from "@/lib/ai/skill-catalog";
+import { systemSkillCatalog } from "@/lib/ai/system-skill-catalog";
 
 export default function SkillsPage() {
   return (
@@ -18,11 +18,7 @@ async function SkillsContent() {
 
   return (
     <main className="min-h-dvh border-l border-border bg-background">
-      <SkillMarketplace
-        catalog={publicSkillCatalog}
-        initialSkills={skills}
-        readOnly
-      />
+      <SkillList catalog={systemSkillCatalog} skills={skills} />
     </main>
   );
 }

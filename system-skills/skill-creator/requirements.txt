@@ -1,0 +1,3 @@
+# scripts/ of this skill (init_skill.py, package_skill.py, quick_validate.py)
+# use only the Python standard library. The sandbox image installs every
+# system-skills/*/requirements.txt; see ../../README.md.

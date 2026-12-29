@@ -119,6 +119,8 @@ Manage providers under **Admin → Models**. Each provider plugin supplies the m
 
 Under **Admin → Skills**, upload skill archives or install multiple skills at once from a link. Skill bundles are size- and count-limited, and skill scripts execute only inside the sandbox runtime.
 
+piwork also ships with built-in system skills, available in every deployment without an upload: file task routing, Office document processing, PDF reading, image processing, image generation, brand design and skill authoring. They are marked **Built-in**, follow the piwork release, and can be disabled but not deleted. Their source lives in `system-skills/`, together with the naming and description rules for adding more.
+
 ### Project workspaces
 
 Create a project, upload documents and images as sources, and chat with the full project context. Project chats always run through the sandboxed runtime.
@@ -132,12 +134,20 @@ By default everything runs in-process. To enable sandboxed execution:
 
 ```bash
 PIWORK_SANDBOX_PROVIDER=docker          # docker | opensandbox; unset = in-process
-PIWORK_SANDBOX_IMAGE=pi-runtime:dev     # build from docker/pi-runtime/Dockerfile
+PIWORK_SANDBOX_IMAGE=pi-runtime:dev     # build from the repository root, see below
 PIWORK_SANDBOX_CLI_PATH=/opt/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js
 
 # OpenSandbox additionally requires:
 # OPENSANDBOX_DOMAIN=...
 # OPENSANDBOX_API_KEY=...
+```
+
+Build the image from the repository root. It preinstalls everything the built-in system skills declare (`system-skills/*/requirements.txt`, LibreOffice, CJK fonts), so their scripts run inside the sandbox out of the box:
+
+```bash
+docker build -f docker/pi-runtime/Dockerfile -t pi-runtime:dev .
+# Restricted or slow networks: --build-arg NPM_REGISTRY=… APT_MIRROR=… PIP_INDEX_URL=…
+# The background-removal model (176 MB) can be pre-fetched into docker/pi-runtime/assets/, see the README there.
 ```
 
 </details>

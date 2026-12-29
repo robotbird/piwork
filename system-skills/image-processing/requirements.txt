@@ -1,0 +1,9 @@
+# Python dependencies of scripts/image_processing.py. The image installs
+# every system-skills/*/requirements.txt; see ../../README.md.
+# rembg pulls pymatting (numba) for --alpha-matting; the default u2net model
+# is pre-seeded in the image so an offline sandbox can run `matting`.
+pillow>=10
+opencv-python-headless>=4.9
+numpy>=1.26
+rembg>=2.0.57
+onnxruntime>=1.17

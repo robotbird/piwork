@@ -47,3 +47,6 @@ packages/model-provider-sdk/dist/
 
 # Never commit database backups
 /piwork-db-backup-*.tar.gz
+
+# Sandbox image build assets (pre-fetched model files), see docker/pi-runtime/assets/README.md
+/docker/pi-runtime/assets/*.onnx

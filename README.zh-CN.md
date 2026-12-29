@@ -119,6 +119,8 @@ pnpm install
 
 在 **管理 → Skill** 中上传 Skill 压缩包，或从链接一次安装多个 Skill。Skill 包有数量与体积上限，脚本仅在沙箱运行时中执行。
 
+piwork 同时内置一组系统 Skill，无需上传即可在每个部署中使用：文件任务路由、Office 文档处理、PDF 阅读、图片处理、图片生成、品牌设计和 Skill 创作。它们标记为**系统内置**，随 piwork 版本更新，可以停用但不能删除。源码位于 `system-skills/`，新增系统 Skill 的命名规则与描述规范也在这里。
+
 ### 项目工作区
 
 创建项目，上传文档与图片作为资料，即可在项目聊天中使用完整上下文。项目聊天固定走沙箱运行时。
@@ -132,12 +134,20 @@ pnpm install
 
 ```bash
 PIWORK_SANDBOX_PROVIDER=docker          # docker | opensandbox；不设置 = 进程内
-PIWORK_SANDBOX_IMAGE=pi-runtime:dev     # 由 docker/pi-runtime/Dockerfile 构建
+PIWORK_SANDBOX_IMAGE=pi-runtime:dev     # 在仓库根目录构建，见下方
 PIWORK_SANDBOX_CLI_PATH=/opt/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js
 
 # OpenSandbox 另需：
 # OPENSANDBOX_DOMAIN=...
 # OPENSANDBOX_API_KEY=...
+```
+
+镜像在仓库根目录构建，预装内置系统 Skill 声明的全部依赖（`system-skills/*/requirements.txt`、LibreOffice、中文字体），Skill 脚本在沙箱内开箱即用：
+
+```bash
+docker build -f docker/pi-runtime/Dockerfile -t pi-runtime:dev .
+# 网络受限或较慢时：--build-arg NPM_REGISTRY=… APT_MIRROR=… PIP_INDEX_URL=…
+# 抠图模型（176 MB）可预先放到 docker/pi-runtime/assets/，见其中的 README。
 ```
 
 </details>

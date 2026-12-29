@@ -1,10 +1,16 @@
 const MAX_SKILL_DISPLAY_NAME_LENGTH = 80;
 
+const DISPLAY_NAME_ACRONYMS = new Set(["api", "id", "pdf", "ui", "url"]);
+
 export function formatSkillDisplayName(name: string): string {
   return name
     .split("-")
     .filter(Boolean)
-    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
+    .map((part) =>
+      DISPLAY_NAME_ACRONYMS.has(part)
+        ? part.toUpperCase()
+        : `${part.charAt(0).toUpperCase()}${part.slice(1)}`
+    )
     .join(" ");
 }
 

@@ -45,6 +45,8 @@
     "test:search:settings:db": "PIWORK_TEST_REQUIRE_DB=1 node --env-file-if-exists=.env.local --env-file-if-exists=.env --conditions=react-server --import tsx --test --test-force-exit tests/unit/db/search-settings-queries.test.ts tests/unit/db/search-packages.test.ts",
     "test:skills:sandbox": "tsc --noEmit --project tests/support/sandbox/skill-smoke-tsconfig.json && node --conditions=react-server --import tsx --test tests/unit/runtime/backends/sandbox-rpc.test.ts tests/unit/runtime/backends/sandbox-rpc/skills.test.ts",
     "test:skills:sandbox:smoke": "node --conditions=react-server --import tsx tests/e2e/sandbox-skill-smoke.mts",
+    "test:skills:system": "node --conditions=react-server --import tsx --test tests/unit/ai/system-skills.test.ts tests/unit/ai/skill-prompts.test.ts",
+    "test:skills:system:db": "PIWORK_TEST_REQUIRE_DB=1 node --env-file-if-exists=.env.local --env-file-if-exists=.env --conditions=react-server --import tsx --test --test-force-exit tests/unit/db/system-skills.test.ts",
     "test:skills:install": "node --conditions=react-server --import tsx --test tests/unit/ai/skills.test.ts tests/unit/ai/skill-install-archive.test.ts tests/unit/ai/skill-limits.test.ts tests/unit/admin/skill-installation*.test.ts",
     "test:skills:install:large": "node --conditions=react-server --import tsx tests/e2e/skill-large-install.mts",
     "test:skills:install:ui": "node --import tsx tests/e2e/skill-install-ui.mts",

@@ -18,4 +18,11 @@ export async function register() {
   await syncBuiltinSearchPackages().catch((error) => {
     console.error("Failed to record the built-in search services:", error);
   });
+  // The skills that ship with piwork live in system-skills/ and are
+  // materialized into .pi/skills. Same policy: a failed attempt is logged and
+  // retried before the first chat that needs it, never fatal to the start.
+  const { syncSystemSkills } = await import("@/lib/ai/managed-skills");
+  await syncSystemSkills().catch((error) => {
+    console.error("Failed to sync the built-in skills:", error);
+  });
 }

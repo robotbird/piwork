@@ -269,9 +269,13 @@ test("remote prompt removes host catalog and rebases only generated workspace in
       ...f.skills,
       { ...f.skills[0], name: "office-routing" },
       { ...f.skills[0], name: "office-documents" },
-      { ...f.skills[0], name: "piwork-brand-design" },
-      { ...f.skills[0], name: "piwork-creative-core" },
-      { ...f.skills[0], disableModelInvocation: true, name: "pdf" },
+      { ...f.skills[0], name: "brand-design" },
+      { ...f.skills[0], name: "image-generation-core" },
+      {
+        ...f.skills[0],
+        disableModelInvocation: true,
+        name: "pdf-reading",
+      },
     ];
     const spec = {
       appendSystemPrompt: [
@@ -292,9 +296,9 @@ test("remote prompt removes host catalog and rebases only generated workspace in
     assert(!prompt.includes("<available_skills>"));
     assert(prompt.includes("load office-routing first"));
     assert(prompt.includes("Use office-documents"));
-    assert(prompt.includes("load piwork-brand-design"));
-    assert(prompt.includes("piwork-creative-core"));
-    assert(!prompt.includes("Use pdf"));
+    assert(prompt.includes("load brand-design"));
+    assert(prompt.includes("image-generation-core"));
+    assert(!prompt.includes("Use pdf-reading"));
   } finally {
     await rm(f.root, { force: true, recursive: true });
   }

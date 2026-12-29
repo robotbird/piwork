@@ -1,0 +1,8 @@
+# The image reads the dependency declarations of the system skills and the
+# pre-fetched assets of docker/pi-runtime/assets. Everything else in the
+# repository stays out of the build context.
+**
+!system-skills
+!system-skills/**
+!docker/pi-runtime/assets
+!docker/pi-runtime/assets/**

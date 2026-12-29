@@ -20,11 +20,12 @@ piwork is built on [Pi Agent](https://github.com/earendil-works/pi). Before impl
 | `lib/runtime/sandbox` | Pi-agnostic SandboxProvider/SandboxHandle/SandboxChannel seam |
 | `lib/runtime/run` | RunManager, subscription/replay, run persistence, final message assembly |
 | `lib/ai` | Pi sessions, models, tools, skills, attachment assembly; prefer official SDK calls |
+| `system-skills/` | Built-in skills shipped with piwork and synced into `.pi/skills` at startup; naming and description rules in `system-skills/README.md` |
 | `lib/collab` | In-process realtime collaboration event hub |
 | `lib/pi-packages`, `lib/mcp`, `lib/model-plugins` | Pi Package, MCP, and model provider plugin integration boundaries |
 | `lib/db`, `lib/admin` | Schema, migrations, queries, and admin domain rules |
 | `packages/`, `plugins/` | Reusable SDK and in-repo plugin examples |
-| `docker/` | Sandbox runtime image (full pi preinstalled, version synced with `package.json`) |
+| `docker/` | Sandbox runtime image (full pi preinstalled, version synced with `package.json`; installs what `system-skills/*/requirements.txt` declare) |
 | `tests/` | All automated tests, fixtures, and test support code |
 
 ## Core invariants

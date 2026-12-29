@@ -1,0 +1,5 @@
+# Python dependencies of scripts/pdf_tools.py. The image installs every
+# system-skills/*/requirements.txt; see ../../README.md.
+# PyMuPDF ships no musl wheels: the sandbox image is glibc based.
+pymupdf>=1.24
+pdfplumber>=0.11

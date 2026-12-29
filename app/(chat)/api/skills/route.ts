@@ -1,5 +1,7 @@
+import { getTranslations } from "next-intl/server";
 import { auth } from "@/app/(auth)/auth";
 import { loadManagedProjectSkillSummaries } from "@/lib/ai/managed-skills";
+import { localizeSystemSkillSummaries } from "@/lib/ai/system-skill-catalog";
 import { ChatbotError } from "@/lib/errors";
 
 export async function GET() {
@@ -8,9 +10,10 @@ export async function GET() {
     return new ChatbotError("unauthorized:chat").toResponse();
   }
 
-  const { skills, diagnostics } = await loadManagedProjectSkillSummaries({
-    enabledOnly: true,
-  });
+  const [{ skills, diagnostics }, t] = await Promise.all([
+    loadManagedProjectSkillSummaries({ enabledOnly: true }),
+    getTranslations(),
+  ]);
 
   return Response.json(
     {
@@ -20,7 +23,7 @@ export async function GET() {
         message,
         path,
       })),
-      skills,
+      skills: localizeSystemSkillSummaries(skills, (key) => t(key)),
     },
     { headers: { "Cache-Control": "no-store" } }
   );

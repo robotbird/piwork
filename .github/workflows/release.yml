@@ -85,6 +85,8 @@ jobs:
             --exclude='./.env' \
             --exclude='./.next/dev' \
             --exclude='./docs/architecture' \
+            --exclude='./.pi' \
+            --exclude='./.piwork' \
             --exclude='._*' \
             .
           mv /tmp/piwork.tar.gz piwork.tar.gz
