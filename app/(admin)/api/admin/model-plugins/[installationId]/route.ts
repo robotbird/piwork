@@ -9,6 +9,7 @@ import {
   asProviderDefinition,
   mergeCredentialUpdate,
   modelContextWindowsSchema,
+  prepareModelPluginUpgrade,
 } from "@/lib/admin/model-plugins";
 import {
   deletePluginInstallation,
@@ -64,7 +65,36 @@ export async function PATCH(
       defaultModelId?: string | null;
       enabled?: boolean;
       enabledModels?: string[];
+      upgrade?: boolean;
     };
+    if (body.upgrade === true) {
+      const pluginPackage = await getBuiltinPluginPackage(record.packageId);
+      if (!pluginPackage || pluginPackage.providerKey !== record.providerKey) {
+        return errorResponse(new Error(t("pluginPackageNotFound")), 404);
+      }
+      const manager = new ProviderPluginManager();
+      const installation = await manager.install(
+        pluginPackage.fileName,
+        pluginPackage.zipBytes
+      );
+      const upgraded = prepareModelPluginUpgrade(
+        {
+          defaultModelId: record.defaultModelId,
+          definition: asProviderDefinition(record.definition),
+          enabledModels: record.enabledModels,
+        },
+        pluginPackage.definition
+      );
+      await updatePluginInstallation(installationId, {
+        ...upgraded,
+        buildHash: installation.artifact.buildHash,
+        definition: upgraded.definition as Record<string, unknown>,
+        sha256: installation.inspection.sha256,
+        version: pluginPackage.version,
+      });
+      resetPluginRegistry();
+      return Response.json({ updated: true });
+    }
     const update: Parameters<typeof updatePluginInstallation>[1] = {};
     if (typeof body.enabled === "boolean") {
       update.enabled = body.enabled;

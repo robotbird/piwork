@@ -5,6 +5,7 @@ import {
   initialCredentialValues,
   mergeCredentialUpdate,
   modelContextWindowsSchema,
+  prepareModelPluginUpgrade,
 } from "../../../lib/admin/model-plugins";
 import {
   definition as deepseek,
@@ -38,6 +39,51 @@ test("tongyi definition combines the chat and image catalogs unchanged", () => {
   for (const model of tongyiChatCatalog) {
     assert.equal(model.modelType, "llm");
   }
+});
+
+test("plugin upgrades retain enabled models, defaults and context overrides without enabling new models", () => {
+  const legacy = {
+    ...tongyi,
+    contextWindowOverrides: { "qwen3.8-max": 128_000 },
+    models: tongyi.models.filter((model) => model.modelId !== "qwen4-max"),
+  };
+  const result = prepareModelPluginUpgrade(
+    {
+      defaultModelId: "qwen3.8-max",
+      definition: legacy,
+      enabledModels: ["qwen3.8-max"],
+    },
+    tongyi
+  );
+  assert.equal(result.defaultModelId, "qwen3.8-max");
+  assert.deepEqual(result.enabledModels, ["qwen3.8-max"]);
+  assert.ok(
+    result.definition.models.some((model) => model.modelId === "qwen4-max")
+  );
+  const overridden = result.definition.models.find(
+    (model) => model.modelId === "qwen3.8-max"
+  );
+  assert.equal(
+    overridden?.modelType === "llm" && overridden.properties.contextSize,
+    128_000
+  );
+  assert.equal(
+    legacy.models.some((model) => model.modelId === "qwen4-max"),
+    false
+  );
+});
+
+test("plugin upgrades remove retired enabled models and clear a retired default", () => {
+  const result = prepareModelPluginUpgrade(
+    {
+      defaultModelId: "retired-model",
+      definition: tongyi,
+      enabledModels: ["retired-model", "qwen3.8-max"],
+    },
+    tongyi
+  );
+  assert.equal(result.defaultModelId, null);
+  assert.deepEqual(result.enabledModels, ["qwen3.8-max"]);
 });
 
 test("tongyi image catalog entries are well-formed image models", () => {

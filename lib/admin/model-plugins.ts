@@ -44,6 +44,30 @@ export type ModelPluginsView = {
   installed: ModelPluginInstallationView[];
 };
 
+export function prepareModelPluginUpgrade(
+  current: {
+    definition: ProviderDefinition;
+    enabledModels: string[];
+    defaultModelId: string | null;
+  },
+  packaged: ProviderDefinition
+) {
+  const definition = applyModelContextWindows({
+    ...packaged,
+    contextWindowOverrides: current.definition.contextWindowOverrides,
+  });
+  const knownIds = new Set(definition.models.map((model) => model.modelId));
+  const enabledModels = current.enabledModels.filter((id) => knownIds.has(id));
+  return {
+    defaultModelId:
+      current.defaultModelId && enabledModels.includes(current.defaultModelId)
+        ? current.defaultModelId
+        : null,
+    definition,
+    enabledModels,
+  };
+}
+
 /** Only new configurations receive public non-secret defaults. Rotation must preserve saved custom endpoints. */
 export function initialCredentialValues(
   installation: Pick<

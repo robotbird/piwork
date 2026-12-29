@@ -85,6 +85,9 @@ export function createPluginInstallation(input: {
 export function updatePluginInstallation(
   id: string,
   input: Partial<{
+    buildHash: string;
+    sha256: string;
+    version: string;
     credentialSummary: Record<string, string>;
     credentialsConfigured: boolean;
     defaultModelId: string | null;

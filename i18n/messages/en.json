@@ -279,6 +279,8 @@
     "validateAndSaveApiKey": "Validate and save API key",
     "failedToLoadProviders": "Failed to load providers",
     "providerUninstalled": "{name} uninstalled",
+    "providerUpgraded": "{name} upgraded. New models are available in Configure.",
+    "upgrade": "Upgrade",
     "modelProviders": "Model providers",
     "pageDescription": "Install and configure model providers built on the Pi Provider contract.",
     "installedProviders": "Installed providers ({count})",

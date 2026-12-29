@@ -711,6 +711,23 @@ export function ModelsPage({ initialData }: { initialData: ModelPluginsView }) {
           .includes(normalized)
     );
   }, [data.available, query]);
+  const upgrade = useCallback(
+    async (item: ModelPluginInstallationView) => {
+      setBusyId(item.id);
+      const result = await requestJson(`/api/admin/model-plugins/${item.id}`, {
+        body: JSON.stringify({ upgrade: true }),
+        method: "PATCH",
+      });
+      setBusyId(null);
+      if (result.error) {
+        toast.error(t(result.error));
+        return;
+      }
+      toast.success(t("modelPlugins.providerUpgraded", { name: item.name }));
+      await refresh();
+    },
+    [refresh, t]
+  );
   const toggle = useCallback(
     async (item: ModelPluginInstallationView) => {
       setBusyId(item.id);
@@ -847,6 +864,21 @@ export function ModelsPage({ initialData }: { initialData: ModelPluginsView }) {
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+                        {data.available.some(
+                          (packaged) =>
+                            packaged.packageId === item.packageId &&
+                            packaged.version !== item.version
+                        ) ? (
+                          <Button
+                            disabled={busyId === item.id}
+                            onClick={() => upgrade(item)}
+                            size="sm"
+                            variant="outline"
+                          >
+                            {busyId === item.id ? <Spinner /> : null}
+                            {t("modelPlugins.upgrade")}
+                          </Button>
+                        ) : null}
                         <div className="mr-1 text-left xl:text-right">
                           <p
                             className={cn(

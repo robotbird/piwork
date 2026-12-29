@@ -279,6 +279,8 @@
     "validateAndSaveApiKey": "验证并保存 API Key",
     "failedToLoadProviders": "加载供应商失败",
     "providerUninstalled": "{name} 已卸载",
+    "providerUpgraded": "{name} 已升级，可在配置中启用新模型",
+    "upgrade": "升级",
     "modelProviders": "模型供应商",
     "pageDescription": "安装并配置基于 Pi Provider contract 的模型供应商插件。",
     "installedProviders": "已安装供应商（{count}）",
