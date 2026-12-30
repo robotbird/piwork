@@ -23,9 +23,9 @@ import {
   type SkillBrowseTarget,
   SkillContentBrowser,
 } from "@/components/admin/skill-content-browser";
-import { SkillIcon } from "@/components/admin/skill-icons";
 import { SkillLinkInstaller } from "@/components/admin/skill-link-installer";
 import { usePreferences } from "@/components/preferences-provider";
+import { SkillIcon } from "@/components/skill-icon";
 import {
   AlertDialog,
   AlertDialogAction,

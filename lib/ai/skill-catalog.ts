@@ -1,3 +1,5 @@
+import { type CatalogIcon, systemSkillCatalog } from "./system-skill-catalog";
+
 export type SkillCategory =
   | "办公协同"
   | "开发工具"
@@ -6,31 +8,12 @@ export type SkillCategory =
   | "效率工具"
   | "知识学习";
 
-/**
- * System skill icon keys. Each key maps to one hand-drawn SVG glyph and one
- * tile palette in `components/admin/skill-icons.tsx`; "sparkles" is the
- * neutral fallback for skills that are not part of the catalog.
- */
-export const skillIconKeys = [
-  "code",
-  "diagram",
-  "mail",
-  "notes",
-  "presentation",
-  "reading",
-  "report",
-  "sparkles",
-  "spreadsheet",
-] as const;
-
-export type SkillIconKey = (typeof skillIconKeys)[number];
-
 export type CatalogSkill = {
   category: SkillCategory;
   capabilities: string[];
   description: string;
   displayName: string;
-  icon: SkillIconKey;
+  icon: CatalogIcon;
   name: string;
   source: string;
   sourceType: "official" | "enterprise";
@@ -59,7 +42,7 @@ const catalog: InstallableCatalogSkill[] = [
     category: "数据分析",
     description: "创建、清洗与分析表格数据，快速提炼关键指标和业务结论。",
     displayName: "Excel 表格处理",
-    icon: "spreadsheet",
+    icon: "sheet",
     instructions:
       "# Excel 表格处理\n\n当用户需要处理 Excel 或 CSV 数据时使用此技能。\n\n1. 先确认文件、目标字段和期望输出。\n2. 保留原始数据，基于副本完成清洗和计算。\n3. 检查公式、空值和异常值，再用清晰的表格总结结论。",
     name: "excel-workbench",
@@ -124,7 +107,7 @@ const catalog: InstallableCatalogSkill[] = [
     category: "知识学习",
     description: "将长文、报告或学习资料压缩为清晰摘要和可行动的知识卡片。",
     displayName: "长文精读",
-    icon: "reading",
+    icon: "document",
     instructions:
       "# 长文精读\n\n阅读用户提供的材料，区分事实、观点和推论，输出摘要、关键证据、术语解释与可继续追问的问题。",
     name: "deep-reading",
@@ -168,7 +151,14 @@ export function getInstallableCatalogSkill(name: string) {
   return catalog.find((skill) => skill.name === name) ?? null;
 }
 
-/** Resolve the icon key for any skill name; unknown skills get the fallback. */
-export function getCatalogSkillIcon(name: string): SkillIconKey {
-  return catalog.find((skill) => skill.name === name)?.icon ?? "sparkles";
+/**
+ * Resolve the icon key for any skill name. Bundled skills win over the
+ * legacy catalog; unknown skills get the fallback.
+ */
+export function getCatalogSkillIcon(name: string): CatalogIcon {
+  return (
+    systemSkillCatalog.find((skill) => skill.name === name)?.icon ??
+    catalog.find((skill) => skill.name === name)?.icon ??
+    "sparkles"
+  );
 }

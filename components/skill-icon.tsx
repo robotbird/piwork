@@ -1,9 +1,9 @@
 import { type CSSProperties, type ReactNode, useId } from "react";
-import type { SkillIconKey } from "@/lib/ai/skill-catalog";
+import type { CatalogIcon } from "@/lib/ai/system-skill-catalog";
 import { cn } from "@/lib/utils";
 
 /**
- * Redesigned system skill icons.
+ * Skill icon tile shared by the admin skill pages and the chat skills page.
  *
  * Every skill is drawn as an "app icon": a rounded tile with a soft vertical
  * gradient in the skill's hue, a light sheen from the top and a glass-like
@@ -14,6 +14,10 @@ import { cn } from "@/lib/utils";
  * - one everyday object per skill, drawn from the front with simple shapes;
  * - details are at least 1.5 units thick so they survive a 36px tile;
  * - separated parts keep a 1-unit gap of tile colour between them.
+ *
+ * The key set (`CatalogIcon`) is owned by `lib/ai/system-skill-catalog.ts`;
+ * both pages resolve a skill to the same key, so a skill looks the same
+ * wherever it is listed.
  */
 
 type SkillIconPalette = {
@@ -32,16 +36,22 @@ const TILE_SIZE = 44;
 const GLYPH_SIZE = 24;
 const GLYPH_INSET = (TILE_SIZE - GLYPH_SIZE) / 2;
 
-export const SKILL_ICON_PALETTES: Record<SkillIconKey, SkillIconPalette> = {
+export const SKILL_ICON_PALETTES: Record<CatalogIcon, SkillIconPalette> = {
+  chart: { base: "#0ea5e9", deep: "#0369a1", light: "#7dd3fc" },
   code: { base: "#475569", deep: "#1e293b", light: "#94a3b8" },
   diagram: { base: "#0d9488", deep: "#115e59", light: "#2dd4bf" },
+  document: { base: "#d97706", deep: "#92400e", light: "#fbbf24" },
+  image: { base: "#0891b2", deep: "#0e7490", light: "#22d3ee" },
+  layers: { base: "#4f46e5", deep: "#3730a3", light: "#818cf8" },
   mail: { base: "#2563eb", deep: "#1e40af", light: "#60a5fa" },
   notes: { base: "#ea580c", deep: "#9a3412", light: "#fb923c" },
+  palette: { base: "#c026d3", deep: "#86198f", light: "#e879f9" },
   presentation: { base: "#e11d48", deep: "#9f1239", light: "#fb7185" },
-  reading: { base: "#d97706", deep: "#92400e", light: "#fbbf24" },
+  puzzle: { base: "#65a30d", deep: "#3f6212", light: "#a3e635" },
   report: { base: "#7c3aed", deep: "#5b21b6", light: "#a78bfa" },
+  route: { base: "#0284c7", deep: "#075985", light: "#38bdf8" },
+  sheet: { base: "#059669", deep: "#065f46", light: "#34d399" },
   sparkles: { base: "#2b2b2b", deep: "#0a0a0a", light: "#8a8a8a" },
-  spreadsheet: { base: "#059669", deep: "#065f46", light: "#34d399" },
 };
 
 /* Speech bubble with a tail: the bubble body, the tail hangs from the bottom-left. */
@@ -55,9 +65,18 @@ const MAIL_FOLD = "M2 8.6L11.2 14.1A1.5 1.5 0 0 0 12.8 14.1L22 8.6";
 const PRESENTATION_STAND =
   "M11 17.5H13V20H16A1 1 0 0 1 17 21A1 1 0 0 1 16 22H8A1 1 0 0 1 7 21A1 1 0 0 1 8 20H11Z";
 
-/* Open book: two pages that dip into the spine at the top and bottom. */
-const READING_BOOK =
-  "M2.5 6A2 2 0 0 1 4.5 4C7.5 4.2 10.5 5.2 12 7.3C13.5 5.2 16.5 4.2 19.5 4A2 2 0 0 1 21.5 6V17.4A2 2 0 0 1 19.5 19.4C16.5 19.2 13.5 20.2 12 22.3C10.5 20.2 7.5 19.2 4.5 19.4A2 2 0 0 1 2.5 17.4Z";
+/* Page with a folded top-right corner, shared by the document and report glyphs. */
+const DOCUMENT_PAGE =
+  "M6 2.5H14L19.5 8V19A2.5 2.5 0 0 1 17 21.5H6A2.5 2.5 0 0 1 3.5 19V5A2.5 2.5 0 0 1 6 2.5Z";
+const DOCUMENT_FOLD = "M14 2.5V5.5A2.5 2.5 0 0 0 16.5 8H19.5Z";
+
+/* Painter's palette: a disc whose lower-right edge dips into a thumb notch. */
+const PALETTE_BODY =
+  "M12 3C7.03 3 3 7.03 3 12C3 16.97 7.03 21 12 21C12.83 21 13.5 20.33 13.5 19.5C13.5 19.1 13.35 18.75 13.1 18.5C12.85 18.25 12.7 17.9 12.7 17.5C12.7 16.67 13.37 16 14.2 16H16C18.76 16 21 13.76 21 11C21 6.58 16.97 3 12 3Z";
+
+/* Jigsaw piece: a knob on top and on the right, a socket along the bottom. */
+const PUZZLE_PIECE =
+  "M8 6.5A3 3 0 0 1 14 6.5H16A2 2 0 0 1 18 8.5V10.5A3 3 0 0 1 18 16.5V18.5A2 2 0 0 1 16 20.5H14A3 3 0 0 0 8 20.5H6A2 2 0 0 1 4 18.5V8.5A2 2 0 0 1 6 6.5Z";
 
 /* Four-point sparkles: a large star with a smaller companion at the lower right. */
 const SPARKLE_LARGE =
@@ -65,7 +84,31 @@ const SPARKLE_LARGE =
 const SPARKLE_SMALL =
   "M17.5 13C17.85 15.05 18.95 16.15 21 16.5C18.95 16.85 17.85 17.95 17.5 20C17.15 17.95 16.05 16.85 14 16.5C16.05 16.15 17.15 15.05 17.5 13Z";
 
-const GLYPHS: Record<SkillIconKey, (props: SkillGlyphProps) => ReactNode> = {
+const GLYPHS: Record<CatalogIcon, (props: SkillGlyphProps) => ReactNode> = {
+  // Chart: three rising bars, the tallest in the lead.
+  chart: () => (
+    <>
+      <rect
+        fill="#fff"
+        fillOpacity={0.6}
+        height={7}
+        rx={1.25}
+        width={4}
+        x={3.5}
+        y={13.5}
+      />
+      <rect
+        fill="#fff"
+        fillOpacity={0.6}
+        height={11}
+        rx={1.25}
+        width={4}
+        x={10}
+        y={9.5}
+      />
+      <rect fill="#fff" height={15} rx={1.25} width={4} x={16.5} y={5.5} />
+    </>
+  ),
   // Code diagnostics: a window with a title bar and markup brackets.
   code: ({ deep }) => (
     <>
@@ -118,6 +161,44 @@ const GLYPHS: Record<SkillIconKey, (props: SkillGlyphProps) => ReactNode> = {
       />
     </>
   ),
+  // Document: a page with a folded corner, a heading and two text lines.
+  document: ({ deep }) => (
+    <>
+      <path d={DOCUMENT_PAGE} fill="#fff" />
+      <path d={DOCUMENT_FOLD} fill="#fff" fillOpacity={0.6} />
+      <rect fill={deep} height={1.6} rx={0.8} width={6} x={6.5} y={10.5} />
+      <rect fill={deep} height={1.6} rx={0.8} width={11} x={6.5} y={14} />
+      <rect fill={deep} height={1.6} rx={0.8} width={11} x={6.5} y={17.5} />
+    </>
+  ),
+  // Image: a photo frame holding a sun and a mountain range.
+  image: ({ deep, id }) => (
+    <>
+      <clipPath id={`${id}-frame`}>
+        <rect height={18} rx={3} width={18} x={3} y={3} />
+      </clipPath>
+      <g clipPath={`url(#${id}-frame)`}>
+        <rect fill="#fff" height={18} width={18} x={3} y={3} />
+        <path d="M3 21L9 13L13 17L16.5 13.5L21 18V21Z" fill={deep} />
+        <circle cx={8.5} cy={8.5} fill={deep} r={2} />
+      </g>
+    </>
+  ),
+  // Layers: a top sheet with two more sheets fanning out below it.
+  layers: () => (
+    <>
+      <path d="M12 3L21 8L12 13L3 8Z" fill="#fff" />
+      <path
+        d="M3 12.5L12 17.5L21 12.5M3 17L12 22L21 17"
+        fill="none"
+        stroke="#fff"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeOpacity={0.6}
+        strokeWidth={1.75}
+      />
+    </>
+  ),
   // Business email: an envelope whose flap is cut free from the body.
   mail: ({ id }) => (
     <>
@@ -156,6 +237,16 @@ const GLYPHS: Record<SkillIconKey, (props: SkillGlyphProps) => ReactNode> = {
       <rect fill={deep} height={1.6} rx={0.8} width={6} x={5.5} y={13.7} />
     </>
   ),
+  // Brand design: a painter's palette with four paint dots.
+  palette: ({ deep }) => (
+    <>
+      <path d={PALETTE_BODY} fill="#fff" />
+      <circle cx={6.5} cy={10.5} fill={deep} r={1.5} />
+      <circle cx={9.5} cy={6.5} fill={deep} r={1.5} />
+      <circle cx={14.5} cy={6.5} fill={deep} r={1.5} />
+      <circle cx={17.5} cy={10.5} fill={deep} r={1.5} />
+    </>
+  ),
   // Presentation: a board with a trend line on a stand.
   presentation: ({ deep }) => (
     <>
@@ -171,49 +262,37 @@ const GLYPHS: Record<SkillIconKey, (props: SkillGlyphProps) => ReactNode> = {
       <path d={PRESENTATION_STAND} fill="#fff" fillOpacity={0.6} />
     </>
   ),
-  // Deep reading: an open book with text lines on both pages.
-  reading: ({ deep }) => (
-    <>
-      <path d={READING_BOOK} fill="#fff" />
-      <path
-        d="M12 7.6V22"
-        stroke={deep}
-        strokeLinecap="round"
-        strokeWidth={1.5}
-      />
-      <rect fill={deep} height={1.5} rx={0.75} width={4.4} x={5.2} y={9.8} />
-      <rect fill={deep} height={1.5} rx={0.75} width={3.2} x={5.2} y={12.8} />
-      <rect fill={deep} height={1.5} rx={0.75} width={4.4} x={14.4} y={9.8} />
-      <rect fill={deep} height={1.5} rx={0.75} width={3.2} x={14.4} y={12.8} />
-    </>
-  ),
+  // Skill creator: a jigsaw piece.
+  puzzle: () => <path d={PUZZLE_PIECE} fill="#fff" />,
   // Weekly report: a document with a folded corner, a title line and rising bars.
   report: ({ deep }) => (
     <>
-      <path
-        d="M6 2.5H14L19.5 8V19A2.5 2.5 0 0 1 17 21.5H6A2.5 2.5 0 0 1 3.5 19V5A2.5 2.5 0 0 1 6 2.5Z"
-        fill="#fff"
-      />
-      <path
-        d="M14 2.5V5.5A2.5 2.5 0 0 0 16.5 8H19.5Z"
-        fill="#fff"
-        fillOpacity={0.6}
-      />
+      <path d={DOCUMENT_PAGE} fill="#fff" />
+      <path d={DOCUMENT_FOLD} fill="#fff" fillOpacity={0.6} />
       <rect fill={deep} height={1.5} rx={0.75} width={5} x={6.5} y={5.25} />
       <rect fill={deep} height={4} rx={0.75} width={2.5} x={6.5} y={14} />
       <rect fill={deep} height={6.5} rx={0.75} width={2.5} x={10.75} y={11.5} />
       <rect fill={deep} height={9} rx={0.75} width={2.5} x={15} y={9} />
     </>
   ),
-  // Fallback for uploaded or unknown skills.
-  sparkles: () => (
+  // Office routing: two stops joined by a path that bends twice.
+  route: () => (
     <>
-      <path d={SPARKLE_LARGE} fill="#fff" />
-      <path d={SPARKLE_SMALL} fill="#fff" fillOpacity={0.6} />
+      <circle cx={6} cy={6} fill="#fff" r={2.5} />
+      <circle cx={18} cy={18} fill="#fff" r={2.5} />
+      <path
+        d="M6 7.5V11.5A2 2 0 0 0 8 13.5H16A2 2 0 0 1 18 15.5V16.5"
+        fill="none"
+        stroke="#fff"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeOpacity={0.85}
+        strokeWidth={1.75}
+      />
     </>
   ),
-  // Spreadsheet: a sheet with a deep header row and a 3×2 grid.
-  spreadsheet: ({ deep, id }) => (
+  // Sheet: a spreadsheet with a deep header row and a 3×2 grid.
+  sheet: ({ deep, id }) => (
     <>
       <clipPath id={`${id}-sheet`}>
         <rect height={18} rx={3} width={18} x={3} y={3} />
@@ -227,11 +306,18 @@ const GLYPHS: Record<SkillIconKey, (props: SkillGlyphProps) => ReactNode> = {
       </g>
     </>
   ),
+  // Image generation, and the fallback for uploaded or unknown skills.
+  sparkles: () => (
+    <>
+      <path d={SPARKLE_LARGE} fill="#fff" />
+      <path d={SPARKLE_SMALL} fill="#fff" fillOpacity={0.6} />
+    </>
+  ),
 };
 
 type SkillIconProps = {
   className?: string;
-  icon: SkillIconKey;
+  icon: CatalogIcon;
   /** Tile edge length in pixels. Defaults to 44 (matches `size-11`). */
   size?: number;
 };

@@ -2,32 +2,14 @@
 
 import {
   BadgeCheckIcon,
-  BarChart3Icon,
-  BookOpenTextIcon,
   BoxIcon,
-  BracesIcon,
   CheckIcon,
-  FileTextIcon,
-  ImageIcon,
-  LayersIcon,
-  MailIcon,
-  PaletteIcon,
-  PresentationIcon,
-  PuzzleIcon,
-  RouteIcon,
   SearchIcon,
-  SheetIcon,
   SparklesIcon,
-  WandSparklesIcon,
 } from "lucide-react";
-import {
-  type ComponentType,
-  type MouseEvent,
-  useCallback,
-  useMemo,
-  useState,
-} from "react";
+import { type MouseEvent, useCallback, useMemo, useState } from "react";
 import { usePreferences } from "@/components/preferences-provider";
+import { SkillIcon } from "@/components/skill-icon";
 import {
   Dialog,
   DialogContent,
@@ -36,9 +18,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { getCatalogSkillIcon } from "@/lib/ai/skill-catalog";
 import {
   ALL_SKILLS_CATEGORY,
-  type CatalogIcon,
   type CatalogSkill,
   skillCategories,
 } from "@/lib/ai/system-skill-catalog";
@@ -49,22 +31,6 @@ type SkillSummary = {
   displayName: string;
   name: string;
   version?: string;
-};
-
-const iconMap: Record<CatalogIcon, ComponentType<{ className?: string }>> = {
-  chart: BarChart3Icon,
-  code: BracesIcon,
-  document: FileTextIcon,
-  image: ImageIcon,
-  layers: LayersIcon,
-  mail: MailIcon,
-  palette: PaletteIcon,
-  presentation: PresentationIcon,
-  puzzle: PuzzleIcon,
-  report: BookOpenTextIcon,
-  route: RouteIcon,
-  sheet: SheetIcon,
-  sparkles: WandSparklesIcon,
 };
 
 /** What the skills page shows for a skill it only knows from its record. */
@@ -78,7 +44,8 @@ function fallbackSkill(skill: SkillSummary): CatalogSkill {
     category: "common.efficiency",
     description: skill.description,
     displayName: skill.displayName,
-    icon: "document",
+    // Same resolver as the admin pages, so the two listings agree.
+    icon: getCatalogSkillIcon(skill.name),
     name: skill.name,
     source: "skillDisplay.enterprise",
     sourceType: "enterprise",
@@ -264,7 +231,6 @@ function SkillCard({
   skill: CatalogSkill;
 }) {
   const { t } = usePreferences();
-  const Icon = iconMap[skill.icon];
   return (
     <article className="group relative min-h-[174px] rounded-xl border border-border bg-card p-5 transition-colors hover:border-[var(--hairline-strong)]">
       <button
@@ -275,7 +241,7 @@ function SkillCard({
         type="button"
       />
       <div className="pointer-events-none relative flex items-start gap-3.5">
-        <SkillIcon icon={Icon} name={skill.name} />
+        <SkillIcon icon={skill.icon} />
         <div className="min-w-0 flex-1 pt-0.5">
           <div className="flex items-center gap-1.5">
             <h2 className="truncate text-[15px] font-medium text-foreground">
@@ -305,32 +271,6 @@ function SkillCard({
   );
 }
 
-function SkillIcon({
-  icon: Icon,
-  name,
-}: {
-  icon: ComponentType<{ className?: string }>;
-  name: string;
-}) {
-  const palettes = [
-    "bg-primary/10 text-primary",
-    "bg-muted text-foreground",
-    "bg-muted text-foreground",
-    "bg-muted text-foreground",
-  ];
-  const palette = palettes[name.length % palettes.length];
-  return (
-    <span
-      className={cn(
-        "grid size-11 shrink-0 place-items-center rounded-xl",
-        palette
-      )}
-    >
-      <Icon className="size-[21px]" />
-    </span>
-  );
-}
-
 function SkillDetailDialog({
   onOpenChange,
   skill,
@@ -338,7 +278,6 @@ function SkillDetailDialog({
   onOpenChange: (open: boolean) => void;
   skill: CatalogSkill | null;
 }) {
-  const Icon = skill ? iconMap[skill.icon] : FileTextIcon;
   const { t } = usePreferences();
   return (
     <Dialog onOpenChange={onOpenChange} open={Boolean(skill)}>
@@ -348,7 +287,7 @@ function SkillDetailDialog({
             <div className="shrink-0 border-b border-border px-6 pb-6 pt-7 sm:px-7">
               <DialogHeader className="pr-8">
                 <div className="flex items-start gap-4">
-                  <SkillIcon icon={Icon} name={skill.name} />
+                  <SkillIcon icon={skill.icon} />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <DialogTitle className="text-xl font-medium text-foreground">

@@ -25,20 +25,30 @@ export const skillCategories: readonly SkillCategory[] = [
   "common.learning",
 ];
 
-export type CatalogIcon =
-  | "chart"
-  | "code"
-  | "document"
-  | "mail"
-  | "presentation"
-  | "report"
-  | "route"
-  | "sheet"
-  | "image"
-  | "sparkles"
-  | "palette"
-  | "layers"
-  | "puzzle";
+/**
+ * Icon keys shared by every skill catalog. Each key maps to one hand-drawn
+ * SVG tile in `components/skill-icon.tsx`; "sparkles" is the neutral fallback
+ * for skills that are not in any catalog.
+ */
+export const catalogIconKeys = [
+  "chart",
+  "code",
+  "diagram",
+  "document",
+  "image",
+  "layers",
+  "mail",
+  "notes",
+  "palette",
+  "presentation",
+  "puzzle",
+  "report",
+  "route",
+  "sheet",
+  "sparkles",
+] as const;
+
+export type CatalogIcon = (typeof catalogIconKeys)[number];
 
 /** Display metadata of a skill on the skills pages. Text fields are message keys. */
 export type CatalogSkill = {
