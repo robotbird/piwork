@@ -6,7 +6,63 @@ import {
   getUserRolePolicies,
 } from "../db/role-policy-queries";
 import { ChatbotError } from "../errors";
-import { getActiveModelCatalog } from "./active-models";
+import {
+  type ActiveModelCatalog,
+  getActiveModelCatalog,
+} from "./active-models";
+import { preferredImageModelId } from "./image-routing";
+import { AUTO_VIRTUAL_MODEL_ID, IMAGE_VIRTUAL_MODEL_ID } from "./models";
+
+/**
+ * Pure: narrows the platform catalog to what one user may use.
+ *
+ * - Chat models follow the role policy as before.
+ * - Image entries (`piwork/image-gen/<id>`) follow the same policy by their
+ *   full catalog id. They stay hidden until the user also has an authorized
+ *   chat model with tool support, because image_gen is a tool that model calls.
+ * - Only `piwork/auto` keeps the virtual-entry exemption: its consumption is
+ *   the routed physical model, which `authorizeRoleRun` verifies.
+ * - `defaultImageModelId` is recomputed from the user's own image entries, so
+ *   the legacy `piwork/image-gen` entry never points at an unauthorized model.
+ */
+export function applyModelAccess(
+  catalog: ActiveModelCatalog,
+  access: { modelIds: readonly string[] }
+): ActiveModelCatalog {
+  const allowed = new Set(access.modelIds);
+  const hasToolChatModel = catalog.models.some(
+    (model) =>
+      model.provider !== "piwork" &&
+      model.capabilities.tools &&
+      allowed.has(model.id)
+  );
+  const models = catalog.models.filter((model) => {
+    if (model.id === AUTO_VIRTUAL_MODEL_ID) {
+      return true;
+    }
+    if (!allowed.has(model.id)) {
+      return false;
+    }
+    if (model.imageModelId !== undefined) {
+      return hasToolChatModel;
+    }
+    return true;
+  });
+  const defaultImageModelId = preferredImageModelId(
+    models.flatMap((model) =>
+      model.imageModelId === undefined ? [] : [model.imageModelId]
+    )
+  );
+  return {
+    ...catalog,
+    ...(defaultImageModelId
+      ? {
+          defaultImageModelId: `${IMAGE_VIRTUAL_MODEL_ID}/${defaultImageModelId}`,
+        }
+      : { defaultImageModelId: undefined }),
+    models,
+  };
+}
 
 export async function getUserModelCatalog(userId: string) {
   const [catalog, roles] = await Promise.all([
@@ -18,17 +74,11 @@ export async function getUserModelCatalog(userId: string) {
     catalog.models.map((model) => model.id),
     catalog.defaultModelId
   );
+  const scoped = applyModelAccess(catalog, access);
   return {
-    ...catalog,
+    ...scoped,
     allowSwitch: access.allowSwitch,
     defaultModelId: access.defaultModelId,
-    // 虚拟条目（provider "piwork"）不参与策略过滤：策略是静态 ID 快照，
-    // 新增虚拟入口永远不在旧快照里；真实消费是其路由目标（物理模型，
-    // authorizeRoleRun 对虚拟 run 改验路由候选，照常受策略约束）
-    models: catalog.models.filter(
-      (model) =>
-        model.provider === "piwork" || access.modelIds.includes(model.id)
-    ),
     platformModelCount: catalog.models.length,
   };
 }
@@ -58,7 +108,9 @@ export async function authorizeRoleRun(
    * 虚拟模型的实际路由目标（物理模型）。提供时改验这些候选的授权——
    * 虚拟入口本身不是消费单位，fast/quality 候选才是。
    */
-  routes?: ReadonlyArray<{ provider: string; id: string }>
+  routes?: ReadonlyArray<{ provider: string; id: string }>,
+  /** Image model pinned by the chat model picker for this run. */
+  imageModelId?: string
 ) {
   const catalog = await getUserModelCatalog(userId);
   if (routes) {
@@ -73,6 +125,12 @@ export async function authorizeRoleRun(
     }
   } else if (
     !catalog.models.some((item) => item.id === `${model.provider}/${model.id}`)
+  ) {
+    throw new ChatbotError("forbidden:model", "Model not authorized");
+  }
+  if (
+    imageModelId &&
+    !catalog.models.some((item) => item.imageModelId === imageModelId)
   ) {
     throw new ChatbotError("forbidden:model", "Model not authorized");
   }

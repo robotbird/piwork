@@ -23,6 +23,18 @@ import {
   pickLocalizedText,
 } from "@/lib/model-plugins/registry";
 import {
+  DEFAULT_IMAGE_MODEL_ID,
+  MAX_IMAGES_PER_CALL as IMAGE_CALL_LIMIT,
+  isExecutableImageModel,
+  preferredImageModelId,
+} from "./image-routing";
+
+export {
+  DEFAULT_IMAGE_MODEL_ID,
+  MAX_IMAGES_PER_CALL,
+} from "./image-routing";
+
+import {
   buildVirtualCatalogModel,
   VIRTUAL_MODEL_PROVIDER,
 } from "./virtual-models";
@@ -47,12 +59,7 @@ export const IMAGE_GENERATION_PROVIDER_ID = "piwork-images";
 
 const IMAGE_VIRTUAL_PROVIDER = VIRTUAL_MODEL_PROVIDER;
 
-/** 默认出图模型：千问图像 3.0（同步端点、0.18 元/张） */
-export const DEFAULT_IMAGE_MODEL_ID = "qwen-image-3.0";
-
-const MAX_IMAGES_PER_CALL = 4;
-
-export { MAX_IMAGES_PER_CALL };
+/** 默认出图模型：千问图像 3.0（同步端点、0.18 元/张）；兼容表内的首选项 */
 
 export type ImageGenerationModelInfo = {
   modelId: string;
@@ -114,6 +121,8 @@ async function readTongyiApiKey(): Promise<string | null> {
  * 当前可用的图像生成通道；测试环境恒为 null（与模型目录的 faux 策略一致）。
  * v1 只支持通义（DashScope compatible-mode images 端点）；其他插件的 image
  * 目录待插件契约扩展 images 调用后再接入。
+ * 目录 = 已启用的通义图片模型 ∩ 宿主兼容表（同步端点已验证）− 已下线模型；
+ * 管理端保存的插件目录与启用记录不在此处修改。
  */
 export async function getImageGenerationSetup(): Promise<ImageGenerationSetup | null> {
   if (isTestEnvironment) {
@@ -126,7 +135,9 @@ export async function getImageGenerationSetup(): Promise<ImageGenerationSetup | 
   }
   const definitions = tongyi.models.filter(
     (model): model is ProviderImageModelDefinition =>
-      model.modelType === "image"
+      model.modelType === "image" &&
+      !model.deprecated &&
+      isExecutableImageModel(model.modelId)
   );
   if (definitions.length === 0) {
     return null;
@@ -143,11 +154,9 @@ export async function getImageGenerationSetup(): Promise<ImageGenerationSetup | 
   return {
     apiKey,
     baseUrl,
-    defaultModelId: definitions.some(
-      (d) => d.modelId === DEFAULT_IMAGE_MODEL_ID
-    )
-      ? DEFAULT_IMAGE_MODEL_ID
-      : definitions[0].modelId,
+    defaultModelId:
+      preferredImageModelId(definitions.map((model) => model.modelId)) ??
+      definitions[0].modelId,
     imageModels: definitions.map((definition) =>
       toImageModel(IMAGE_GENERATION_PROVIDER_ID, definition, baseUrl)
     ),
@@ -189,6 +198,16 @@ export function toImageModel(
     type: "image",
   };
 }
+
+/**
+ * Provider error prefixes after which the upstream may still have charged
+ * (transport failure or unreadable 2xx). Callers treat them as an unknown
+ * outcome and must not retry automatically.
+ */
+export const IMAGE_REQUEST_OUTCOME_UNKNOWN_PREFIXES = [
+  "image_gen: request failed",
+  "image_gen: invalid JSON from DashScope",
+] as const;
 
 function imagesError(
   model: ImageModel<typeof DASHSCOPE_IMAGES_API>,
@@ -290,7 +309,7 @@ export function createDashScopeImagesFunction({
       ];
       const count =
         typeof extra.n === "number" && extra.n >= 1
-          ? Math.min(Math.floor(extra.n), MAX_IMAGES_PER_CALL)
+          ? Math.min(Math.floor(extra.n), IMAGE_CALL_LIMIT)
           : 1;
       // wan 系尺寸下限约 768×768；缺省 1024×1024 对全部已接模型安全
       const size =

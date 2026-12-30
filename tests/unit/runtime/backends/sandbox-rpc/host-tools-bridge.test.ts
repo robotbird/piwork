@@ -1,6 +1,6 @@
 import "../../../../support/runtime-env";
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -397,6 +397,268 @@ test("全栈：沙箱内 platform_web_search 经桥返回结果并产出 source 
     assert.equal(sources.length, 2, "应产出两张来源卡片");
     assert.match(sources[0]?.url ?? "", /^https:\/\//);
     assert.equal(events.at(-1)?.type, "run.settled");
+  } finally {
+    await server.close();
+  }
+});
+
+/**
+ * B1: image_gen availability in the sandbox follows the grant, not the pin.
+ * One decision drives three places: the run token's host-tools scope, the host
+ * callback registration and the sandbox-side extension schema.
+ */
+const IMAGE_GRANT = { allowedModelIds: ["qwen-image-3.0"] };
+
+/** Test-environment catalog: the real Tongyi setup is unavailable under PLAYWRIGHT. */
+const IMAGE_GEN_FAKE = {
+  authorize: async () => new Set(["qwen-image-3.0"]),
+  getSetup: async () => ({
+    apiKey: "key",
+    baseUrl: "https://dashscope.example/v1",
+    defaultModelId: "qwen-image-3.0",
+    imageModels: [],
+    models: [{ modelId: "qwen-image-3.0", name: "千问图像 3.0", vision: true }],
+    providerKey: "tongyi",
+    providerName: "通义",
+  }),
+};
+
+type ImageBridge = {
+  backend: SandboxRpcBackend;
+  minted: Array<{ hostTools?: unknown }>;
+  registered: string[];
+};
+
+function imageBridge(
+  provider: TestSandboxProvider,
+  tokens: RunTokenRegistry,
+  url: string,
+  options: { registerImageTool?: boolean } = {}
+): ImageBridge {
+  const minted: Array<{ hostTools?: unknown }> = [];
+  const registered: string[] = [];
+  const backend = new SandboxRpcBackend({
+    imageGen: IMAGE_GEN_FAKE,
+    inference: {
+      mintRunToken: (request) => {
+        minted.push(request);
+        return Promise.resolve(tokens.mint(request).token);
+      },
+      proxyUrl: url,
+      ...(options.registerImageTool === false
+        ? {}
+        : {
+            registerImageTool: (runId: string) => {
+              registered.push(runId);
+            },
+          }),
+      revokeRunTokens: (runId) => tokens.revokeRun(runId),
+    },
+    provider,
+    remoteCliPath: resolveDefaultCliPath(),
+  });
+  return { backend, minted, registered };
+}
+
+async function imageSpec(
+  hostTools: RuntimeSpec["hostTools"],
+  imageGeneration: RuntimeSpec["imageGeneration"]
+): Promise<RuntimeSpec> {
+  const spec = await makeSpec({ hostTools, tools: [] });
+  spec.runId = "run-image-1";
+  spec.imageGeneration = imageGeneration;
+  return spec;
+}
+
+async function sandboxExtensionSource(
+  provider: TestSandboxProvider
+): Promise<string | null> {
+  const sandbox = provider.sandbox("test-sbx-1");
+  if (!sandbox) {
+    return null;
+  }
+  return await readFile(
+    path.join(sandbox.workspaceDir, "piwork", "extensions", "host-tools.mjs"),
+    "utf8"
+  ).catch(() => null);
+}
+
+test("B1: a pinned image grant registers image_gen in scope, host and extension", {
+  timeout: TEST_TIMEOUT_MS,
+}, async () => {
+  const provider = new TestSandboxProvider();
+  const tokens = new RunTokenRegistry();
+  const server = new InferenceProxyServer({
+    hostTools: createHostToolsHandler({ tokens, tools: {} }),
+    resolver: () => null,
+    tokens,
+  });
+  const { url } = await server.listen();
+  try {
+    const { backend, minted, registered } = imageBridge(provider, tokens, url);
+    const session = await backend.open(
+      await imageSpec(
+        { idempotencyKey: "message-image-1", userId: USER_ID },
+        { ...IMAGE_GRANT, pinnedModelId: "qwen-image-3.0" }
+      )
+    );
+    const source = await sandboxExtensionSource(provider);
+    await session.close("done");
+    assert.deepEqual(minted[0]?.hostTools, {
+      idempotencyKey: "message-image-1",
+      tools: ["image_gen"],
+      userId: USER_ID,
+    });
+    assert.deepEqual(registered, ["run-image-1"]);
+    assert.ok(source?.includes('"name":"image_gen"'));
+    assert.doesNotMatch(
+      source ?? "",
+      /"model":\{"type":"string"/,
+      "the pin hides model"
+    );
+    assert.match(
+      source ?? "",
+      /"references":\{"type":"array"/,
+      "the editing model keeps references"
+    );
+  } finally {
+    await server.close();
+  }
+});
+
+test("B1: an Auto image grant is bridged with a free model choice", {
+  timeout: TEST_TIMEOUT_MS,
+}, async () => {
+  const provider = new TestSandboxProvider();
+  const tokens = new RunTokenRegistry();
+  const server = new InferenceProxyServer({
+    hostTools: createHostToolsHandler({ tokens, tools: {} }),
+    resolver: () => null,
+    tokens,
+  });
+  const { url } = await server.listen();
+  try {
+    const { backend, minted, registered } = imageBridge(provider, tokens, url);
+    const session = await backend.open(
+      await imageSpec(
+        { idempotencyKey: "message-image-2", userId: USER_ID },
+        IMAGE_GRANT
+      )
+    );
+    const source = await sandboxExtensionSource(provider);
+    await session.close("done");
+    assert.deepEqual((minted[0]?.hostTools as { tools: string[] })?.tools, [
+      "image_gen",
+    ]);
+    assert.deepEqual(registered, ["run-image-1"]);
+    assert.match(
+      source ?? "",
+      /"model":\{"type":"string"/,
+      "Auto keeps the model argument"
+    );
+  } finally {
+    await server.close();
+  }
+});
+
+test("B1: without an image bridge an Auto grant only drops the tool; a pin fails before start", {
+  timeout: TEST_TIMEOUT_MS,
+}, async () => {
+  const provider = new TestSandboxProvider();
+  const tokens = new RunTokenRegistry();
+  const server = new InferenceProxyServer({
+    hostTools: createHostToolsHandler({ tokens, tools: {} }),
+    resolver: () => null,
+    tokens,
+  });
+  const { url } = await server.listen();
+  try {
+    // Inference present but no image tool registration: plain chat keeps working.
+    const partial = imageBridge(provider, tokens, url, {
+      registerImageTool: false,
+    });
+    const session = await partial.backend.open(
+      await imageSpec(
+        { idempotencyKey: "message-image-3", userId: USER_ID },
+        IMAGE_GRANT
+      )
+    );
+    const source = await sandboxExtensionSource(provider);
+    await session.close("done");
+    assert.equal(
+      partial.minted[0]?.hostTools,
+      undefined,
+      "image_gen is not granted"
+    );
+    assert.deepEqual(partial.registered, []);
+    assert.equal(source, null, "no tool is materialized for the sandbox");
+    // A picker-locked model must be servable: fail closed, never downgrade.
+    const pinned = imageBridge(provider, tokens, url, {
+      registerImageTool: false,
+    });
+    await assert.rejects(
+      pinned.backend.open(
+        await imageSpec(
+          { idempotencyKey: "message-image-4", userId: USER_ID },
+          { ...IMAGE_GRANT, pinnedModelId: "qwen-image-3.0" }
+        )
+      ),
+      /image-generation-bridge-unavailable/
+    );
+  } finally {
+    await server.close();
+  }
+  // No inference at all: Auto still opens; the pin still fails.
+  const provider2 = new TestSandboxProvider();
+  const plain = new SandboxRpcBackend({
+    imageGen: IMAGE_GEN_FAKE,
+    provider: provider2,
+    remoteCliPath: resolveDefaultCliPath(),
+  });
+  const session = await plain.open(
+    await imageSpec(
+      { idempotencyKey: "message-image-5", userId: USER_ID },
+      IMAGE_GRANT
+    )
+  );
+  await session.close("done");
+  await assert.rejects(
+    plain.open(
+      await imageSpec(
+        { idempotencyKey: "message-image-6", userId: USER_ID },
+        { ...IMAGE_GRANT, pinnedModelId: "qwen-image-3.0" }
+      )
+    ),
+    /image-generation-bridge-unavailable/
+  );
+});
+
+test("B1: without a grant image_gen is never bridged; a grant without an actor is an assembly bug", async () => {
+  const provider = new TestSandboxProvider();
+  const tokens = new RunTokenRegistry();
+  const server = new InferenceProxyServer({
+    hostTools: createHostToolsHandler({ tokens, tools: {} }),
+    resolver: () => null,
+    tokens,
+  });
+  const { url } = await server.listen();
+  try {
+    const { backend, minted, registered } = imageBridge(provider, tokens, url);
+    const session = await backend.open(
+      await makeSpec({
+        hostTools: { idempotencyKey: "message-image-7", userId: USER_ID },
+        tools: [],
+      })
+    );
+    await session.close("done");
+    assert.equal(minted[0]?.hostTools, undefined);
+    assert.deepEqual(registered, []);
+    await assert.rejects(
+      backend.open(
+        await imageSpec({ idempotencyKey: "message-image-8" }, IMAGE_GRANT)
+      ),
+      /runtime:sandbox:host-tools:unbound-user/
+    );
   } finally {
     await server.close();
   }

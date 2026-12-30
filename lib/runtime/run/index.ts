@@ -265,7 +265,15 @@ runtimeGlobal.manager ??= new RunManager({
               : []),
           ]
         : undefined;
-    return authorizeRoleRun(input.userId, input.spec.model, routes);
+    // A picker-pinned image model is re-verified here as well; the tool
+    // re-checks authorization again before every paid call.
+    const pinnedImageModelId = input.spec.imageGeneration?.pinnedModelId;
+    return authorizeRoleRun(
+      input.userId,
+      input.spec.model,
+      routes,
+      pinnedImageModelId
+    );
   },
   ...resolved,
   checkRecordedQuota: checkUserTokenQuota,

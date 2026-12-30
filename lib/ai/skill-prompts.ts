@@ -60,7 +60,7 @@ export function buildSkillInstructionsPrompt(
   }
   if (images.length) {
     images.push(
-      "Generate images only through image_gen when that tool is available. Pass actual workspace reference-image paths for edits and confirmed visual anchors; a textual description does not replace the reference. Image results are delivered automatically as attachment cards; do not deliver or embed them again unless the user requests it."
+      "Generate images only through image_gen when that tool is available. For edits and confirmed visual anchors pass the reference keys the tool lists (upload:N, result:N, new:N); a textual description does not replace the reference. Leave model empty unless the user names a model, and set quality only when the user asks for quick drafts or accepts the premium tier. Generated images are delivered automatically as attachment cards; do not deliver or embed them again unless the user requests it."
     );
   }
 

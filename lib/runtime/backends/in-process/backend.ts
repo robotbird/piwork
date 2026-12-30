@@ -63,25 +63,27 @@ export class InProcessBackend implements RuntimeBackend {
     // deliver_file 的交付闭包在此收口：onDelivered 与 pi 事件走同一队列保序
     // （onDelivered 在工具 execute 内、tool_execution_end 前同步触发）。
     // Step 4 将其替换为 Artifact Gateway 调用时只改本 backend。
+    // image_gen needs the run-bound actor: without it the tool stays absent.
+    const imageTool =
+      spec.imageGeneration && spec.hostTools?.userId
+        ? await createImageGenTool({
+            cwd: process.cwd(),
+            grant: spec.imageGeneration,
+            // 每张图直接作为附件卡片（artifact.created）交付；markdown
+            // 渲染器不放行相对路径图片 URL，卡片是图像的展示形态
+            onDelivered: (file) => {
+              queue.push({ file, type: "artifact.created" });
+            },
+            onStored: (file, size) =>
+              this.archiveFile?.(spec.chatId, file, size) ?? Promise.resolve(),
+            runId: boundRunId,
+            userId: spec.hostTools.userId,
+            workspaceDir: spec.workspaceDir,
+          })
+        : undefined;
     const tools = [
       ...bindRuntimeTools(spec.tools, boundRunId),
-      ...(spec.imageGeneration
-        ? [
-            createImageGenTool({
-              cwd: process.cwd(),
-              imageModelId: spec.imageModelId,
-              // 每张图直接作为附件卡片（artifact.created）交付；markdown
-              // 渲染器不放行相对路径图片 URL，卡片是图像的展示形态
-              onDelivered: (file) => {
-                queue.push({ file, type: "artifact.created" });
-              },
-              onStored: (file, size) =>
-                this.archiveFile?.(spec.chatId, file, size) ??
-                Promise.resolve(),
-              workspaceDir: spec.workspaceDir,
-            }),
-          ]
-        : []),
+      ...(imageTool ? [imageTool] : []),
       ...(spec.workspaceDir
         ? [
             createDeliverFileTool({

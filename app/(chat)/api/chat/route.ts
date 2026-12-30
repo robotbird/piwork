@@ -21,7 +21,7 @@ import { DocumentInputError } from "@/lib/ai/document-errors";
 import { entitlementsByUserType } from "@/lib/ai/entitlements";
 import { classifyExecution } from "@/lib/ai/execution-classifier";
 import { deleteStoredFile } from "@/lib/ai/file-store";
-import { getImageGenerationSetup } from "@/lib/ai/image-generation";
+import { buildImageGenerationGrant } from "@/lib/ai/image-routing";
 import { loadEnabledManagedProjectSkills } from "@/lib/ai/managed-skills";
 import {
   AUTO_VIRTUAL_MODEL_ID,
@@ -430,16 +430,10 @@ export async function POST(request: Request) {
     const piModel = await getPiModel(chatModel);
     // 虚拟模型（Auto / 图像生成）选中时解析物理派发目标。候选一律取自
     // modelCatalog（当前用户经角色策略授权的目录），不取全局目录——
-    // 受限角色不得被路由到未授权模型。
-    const imageGeneration = await getImageGenerationSetup();
+    // 受限角色不得被路由到未授权模型。图片条目同样来自该目录（见
+    // role-access.applyModelAccess），此处不再读取全局图像通道。
     const virtualSelected = piModel.provider === "piwork";
     const autoVirtualSelected = chatModel === AUTO_VIRTUAL_MODEL_ID;
-    if (
-      imageModelId &&
-      !imageGeneration?.models.some((model) => model.modelId === imageModelId)
-    ) {
-      return Response.json({ error: t("modelUnavailable") }, { status: 400 });
-    }
     const physicalCatalogModels = modelCatalog.models.filter(
       (model) => model.provider !== "piwork"
     );
@@ -468,11 +462,14 @@ export async function POST(request: Request) {
       }
       if (autoVirtualSelected) {
         // 高质量档：用户授权目录里按名称/id 特征挑选（目录顺序优先），
-        // 找不到就退化为 fast 单档
-        const qualityId = physicalCatalogModels.find((model) =>
-          /-pro\b|-plus\b|max\b|premium|opus|sonnet|thinking|reasoner|\br1\b/i.test(
-            `${model.id} ${model.name}`
-          )
+        // 找不到就退化为 fast 单档。候选必须支持工具：Auto 会话里的
+        // image_gen 等平台工具由编排模型调用。
+        const qualityId = physicalCatalogModels.find(
+          (model) =>
+            model.capabilities.tools &&
+            /-pro\b|-plus\b|max\b|premium|opus|sonnet|thinking|reasoner|\br1\b/i.test(
+              `${model.id} ${model.name}`
+            )
         )?.id;
         const quality = qualityId
           ? await getPiModel(qualityId).catch(() => undefined)
@@ -530,6 +527,19 @@ export async function POST(request: Request) {
         );
       }
     }
+
+    // image_gen 授权：图片条目来自用户经角色策略过滤的目录，编排模型必须
+    // 支持工具调用；参考图表由本聊天已持久化的消息构建（短引用，不含 URL）。
+    const orchestratorEntry = modelCatalog.models.find(
+      (model) => model.id === (virtualOrchestrator?.id ?? chatModel)
+    );
+    const imageGeneration = buildImageGenerationGrant({
+      attachmentNames: workspaceAttachmentFiles,
+      catalog: modelCatalog.models,
+      messages: uiMessages,
+      orchestratorSupportsTools: Boolean(orchestratorEntry?.capabilities.tools),
+      ...(imageModelId ? { pinnedImageModelId: imageModelId } : {}),
+    });
 
     const baseSystemPrompt = systemPrompt({
       requestHints,
@@ -726,9 +736,9 @@ export async function POST(request: Request) {
                 historyMessages,
                 // RunManager binds the authenticated actor to this message-level key.
                 hostTools: { idempotencyKey: currentUserMessage.id },
-                // image_gen 由 backend 注入（artifact 卡片闭包），此处只声明可用性
-                imageGeneration: Boolean(imageGeneration),
-                imageModelId,
+                // image_gen 由 backend 按 grant 注入（artifact 卡片闭包）；
+                // 无 grant（未授权/无可用模型/编排模型无工具能力）即不注入
+                ...(imageGeneration ? { imageGeneration } : {}),
                 // 沙箱路由矩阵下虚拟模型 pin 成物理编排模型：沙箱内 Pi 无
                 // 会话侧路由注册（fail-closed，不降级），此处显式固定
                 model:

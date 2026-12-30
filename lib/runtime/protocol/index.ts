@@ -26,6 +26,7 @@ export {
   serializeRunDescriptor,
 } from "./run-descriptor";
 export type {
+  ImageGenerationGrant,
   ProjectSourceReference,
   ProjectSourcesGrant,
   RuntimeSpec,

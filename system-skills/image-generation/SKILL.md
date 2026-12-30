@@ -3,7 +3,7 @@ name: image-generation
 description: >-
   Plan and produce static images such as posters, illustrations, e-commerce detail pages, app icons and edits derived from reference images: build prompts, choose aspect ratios, keep a series consistent and verify the results. Use for any image generation request that is not a brand asset.
   图片生成与编辑：海报、插画、电商详情图、App 图标、以参考图派生新图等静态图片需求，覆盖提示词构建、画幅选择、系列一致性与成片检查。除品牌资产外的出图需求都用本 skill。
-version: 1.1.0
+version: 1.2.0
 license: Apache-2.0
 ---
 
@@ -118,7 +118,7 @@ license: Apache-2.0
 
 ## 七、交付与检查
 
-每张图生成成功即自动交付（附件卡片 + 工作区 `generated/` 落盘，core 第四节），把返回文本里的工作区路径记录为该图的产物引用。检查等整套齐了再做。
+每张图生成成功即自动交付（附件卡片，有工作区时另有 `generated/` 副本，core 第四节），把返回文本里的引用键与列出的路径记录为该图的产物引用。检查等整套齐了再做。
 
 ### 7.1 逐张检查
 
@@ -135,4 +135,4 @@ license: Apache-2.0
 - 保真对象未被改动 — 需要保真的产品/服装/标识，与原参考图逐项对照（形状、比例、颜色、标识、真实文字）。
 - 系列一致性 — 同一 IP/主体/风格的多张图，身份特征与风格 token 前后一致。
 - 照片多样性 — 一套图里不能出现两张几乎一样的照片。如果两张只是换了文字，重新生成其中一张换一个场景/姿态/裁切。
-- **都在同一批工作区产物里** — 所有交付图都在本对话工作区 `generated/` 下，路径已记录。
+- **都在同一批产物里** — 所有交付图都已作为卡片交付并被记录（引用键与工具列出的路径），成套检查时逐张核对。

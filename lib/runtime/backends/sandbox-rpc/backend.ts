@@ -7,7 +7,11 @@ import type { ToolCall } from "@earendil-works/pi-ai";
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 import type { RpcClientOptions } from "@earendil-works/pi-coding-agent";
 import { RpcClient } from "@earendil-works/pi-coding-agent";
-import { createImageGenTool } from "@/lib/ai/image-tools";
+import { ImageGenError } from "@/lib/ai/image-routing";
+import {
+  createImageGenTool,
+  type ImageGenToolOptions,
+} from "@/lib/ai/image-tools";
 import {
   buildSandboxModelsJson,
   type HostTool,
@@ -121,6 +125,14 @@ export type SandboxRpcBackendOptions = {
    * 并把 egress 收紧为「proxy 主机 + 基线 ∩ RuntimeSpec 申请」。
    */
   inference?: SandboxInferenceOptions;
+  /**
+   * Test seam for the image channel (faux catalog / generator / reference
+   * reader). Production uses the real Tongyi setup resolved by the tool.
+   */
+  imageGen?: Pick<
+    ImageGenToolOptions,
+    "authorize" | "generate" | "getSetup" | "readReference"
+  >;
 };
 
 export type SandboxInferenceOptions = {
@@ -144,6 +156,9 @@ export type SandboxInferenceOptions = {
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/** Upper bound for one generated-image workspace copy (PNG/JPEG/WebP). */
+const MAX_IMAGE_COPY_BYTES = 20 * 1024 * 1024;
 
 /**
  * egress 派生（spec §6 Phase 4：默认拒绝 + 只能收紧）。基线 = proxy 主机
@@ -224,7 +239,7 @@ export class SandboxRpcBackend implements RuntimeBackend {
     // extension; identity/scopes ride the run token. See host-tools-extension.
     // platform_web_search is executed on the host by the unified search
     // gateway; the sandbox only holds the run token.
-    const bridgedTools = [
+    const bridgedTools: HostToolsBridgeName[] = [
       ...new Set(
         spec.tools
           .map((tool) => tool.name)
@@ -235,17 +250,24 @@ export class SandboxRpcBackend implements RuntimeBackend {
           )
       ),
     ];
-    const hostToolsScope = this.resolveHostToolsScope(
-      spec,
-      spec.imageModelId ? [...bridgedTools, "image_gen"] : bridgedTools
-    );
     const { inference } = this.options;
-    if (
-      spec.imageModelId &&
-      !(hostToolsScope && inference?.registerImageTool)
-    ) {
+    // image_gen is optional for Auto and plain chat: a missing bridge or
+    // actor only removes the tool. A picker-locked image model must be
+    // servable, otherwise the run fails before it starts (never downgrades).
+    const imageGrant = spec.imageGeneration;
+    const imageScope = imageGrant
+      ? this.resolveHostToolsScope(spec, [...bridgedTools, "image_gen"])
+      : undefined;
+    const imageToolActive = Boolean(
+      imageGrant && imageScope && inference?.registerImageTool
+    );
+    if (imageGrant?.pinnedModelId && !imageToolActive) {
       throw new Error("runtime:sandbox:image-generation-bridge-unavailable");
     }
+    if (imageToolActive) {
+      bridgedTools.push("image_gen");
+    }
+    const hostToolsScope = this.resolveHostToolsScope(spec, bridgedTools);
     const resource = sandboxResourceSchema.parse(
       this.options.resourcePolicy
         ? await this.options.resourcePolicy()
@@ -358,17 +380,34 @@ export class SandboxRpcBackend implements RuntimeBackend {
       }
       // Host Tools Bridge 沙箱侧：闭包工具按名映射为显式扩展。缺配置时
       // 工具仍注册但以明确的"能力不可用"失败——聊天继续，不回退宿主执行。
-      const imageTool = spec.imageModelId
-        ? createImageGenTool({
-            allowReferences: false,
-            imageModelId: spec.imageModelId,
-            onDelivered: (file) =>
-              queue.push({ file, type: "artifact.created" }),
-            onStored: (file, size) =>
-              this.options.archiveFile?.(spec.chatId, file, size) ??
-              Promise.resolve(),
-          })
-        : undefined;
+      const sandboxFiles = handle.filesystem;
+      const imageTool =
+        imageGrant && imageToolActive
+          ? await createImageGenTool({
+              ...this.options.imageGen,
+              grant: imageGrant,
+              onDelivered: (file) =>
+                queue.push({ file, type: "artifact.created" }),
+              onStored: (file, size) =>
+                this.options.archiveFile?.(spec.chatId, file, size) ??
+                Promise.resolve(),
+              runId,
+              userId: spec.hostTools?.userId ?? "",
+              // The sandbox workspace is remote: copies go through the
+              // anchored filesystem seam, never a host path.
+              ...(spec.workspaceDir && sandboxFiles
+                ? {
+                    writeWorkspace: (relativePath: string, bytes: Uint8Array) =>
+                      sandboxFiles.writeAtomic({
+                        content: bytes,
+                        expectedSha256: null,
+                        maxBytes: MAX_IMAGE_COPY_BYTES,
+                        path: relativePath,
+                      }),
+                  }
+                : {}),
+            })
+          : undefined;
       if (imageTool) {
         inference?.registerImageTool?.(runId, async ({ input, signal }) => {
           if (!input || typeof input !== "object" || Array.isArray(input)) {
@@ -377,12 +416,26 @@ export class SandboxRpcBackend implements RuntimeBackend {
               "Invalid image generation input."
             );
           }
-          const id = globalThis.crypto.randomUUID();
-          let params: unknown;
+          // Only image_gen wraps params with the Pi tool call id (dedupe key).
+          const { params, toolCallId } = input as {
+            params?: unknown;
+            toolCallId?: unknown;
+          };
+          if (
+            typeof toolCallId !== "string" ||
+            !toolCallId.trim() ||
+            toolCallId.length > 200
+          ) {
+            throw new HostToolsError(
+              "invalid_input",
+              "Invalid image generation call."
+            );
+          }
+          let parsed: unknown;
           try {
-            params = validateToolArguments(imageTool, {
-              arguments: input as ToolCall["arguments"],
-              id,
+            parsed = validateToolArguments(imageTool, {
+              arguments: (params ?? {}) as ToolCall["arguments"],
+              id: toolCallId,
               name: imageTool.name,
               type: "toolCall",
             });
@@ -394,11 +447,27 @@ export class SandboxRpcBackend implements RuntimeBackend {
               { cause: error }
             );
           }
-          const result = await imageTool.execute(id, params, signal);
-          return {
-            content: result.content.filter((block) => block.type === "text"),
-            details: result.details,
-          };
+          try {
+            const result = await imageTool.execute(toolCallId, parsed, signal);
+            return {
+              content: result.content.filter((block) => block.type === "text"),
+              details: result.details,
+            };
+          } catch (error) {
+            if (error instanceof ImageGenError) {
+              // biome-ignore lint/style/useErrorCause: HostToolsError receives ErrorOptions as its third argument.
+              throw new HostToolsError(
+                error.code === "invalid_input"
+                  ? "invalid_input"
+                  : error.code === "aborted"
+                    ? "aborted"
+                    : "task_failed",
+                error.message,
+                { cause: error }
+              );
+            }
+            throw error;
+          }
         });
       }
       if (bridgedTools.length > 0 || imageTool) {

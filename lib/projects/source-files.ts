@@ -6,6 +6,7 @@ import {
   type SupportedAttachmentExtension,
 } from "@/lib/ai/attachment-types";
 import { extractDocumentText } from "@/lib/ai/attachments";
+import { detectImageMime } from "@/lib/ai/image-signature";
 
 export const SOURCE_ACCEPT = CHAT_ATTACHMENT_ACCEPT;
 export type SourceFileType = SupportedAttachmentExtension | "markdown";
@@ -33,22 +34,7 @@ export function sourceImageMime(type: string): string | null {
 }
 
 function matchesImageSignature(bytes: Uint8Array, mime: string): boolean {
-  const b = Buffer.from(bytes);
-  if (mime === "image/png") {
-    return b
-      .subarray(0, 8)
-      .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-  }
-  if (mime === "image/jpeg") {
-    return b[0] === 255 && b[1] === 216 && b[2] === 255;
-  }
-  if (mime === "image/gif") {
-    return ["GIF87a", "GIF89a"].includes(b.subarray(0, 6).toString("ascii"));
-  }
-  return (
-    b.subarray(0, 4).toString("ascii") === "RIFF" &&
-    b.subarray(8, 12).toString("ascii") === "WEBP"
-  );
+  return detectImageMime(bytes) === mime;
 }
 
 /** 图片保存为版本化载荷，不走文本截断或宿主 OCR。 */

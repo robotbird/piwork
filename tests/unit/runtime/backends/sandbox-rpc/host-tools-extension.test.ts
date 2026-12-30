@@ -209,40 +209,104 @@ test("loopback：宿主结果同步回流为工具内容", async () => {
   }
 });
 
-test("the selected image tool crosses the bridge with its pinned schema", async () => {
-  const { description, label, name, parameters } = createImageGenTool({
-    allowReferences: false,
-    imageModelId: "wan2.7-image",
+function imageSetup() {
+  return {
+    apiKey: "key",
+    baseUrl: "https://dashscope.example/v1",
+    defaultModelId: "qwen-image-3.0",
+    imageModels: [],
+    models: [
+      { modelId: "qwen-image-3.0", name: "千问图像 3.0", vision: true },
+      { modelId: "z-image-turbo", name: "Z-Image Turbo", vision: false },
+    ],
+    providerKey: "tongyi",
+    providerName: "通义",
+  };
+}
+
+test("the pinned image tool crosses the bridge with its call id and a locked schema", async () => {
+  const tool = await createImageGenTool({
+    getSetup: () => Promise.resolve(imageSetup()),
+    grant: {
+      allowedModelIds: ["qwen-image-3.0", "z-image-turbo"],
+      pinnedModelId: "qwen-image-3.0",
+      references: [{ key: "upload:1", label: "a.png", url: "/api/files/a" }],
+    },
+    userId: USER_ID,
   });
   const { registered } = await loadExtension(
     hostToolsExtensionSource({
-      imageTool: { description, label, name, parameters },
+      imageTool: {
+        description: tool.description,
+        label: tool.label,
+        name: tool.name,
+        parameters: tool.parameters,
+      },
       tools: [],
     })
   );
   assert.equal(registered.length, 1);
   assert.equal(registered[0].name, "image_gen");
   const properties = registered[0].parameters.properties as object;
-  assert.equal("model" in properties, false);
-  assert.equal("references" in properties, false);
-  const bridge = await bootBridge(
-    ({ input }) =>
-      Promise.resolve({
-        content: [{ text: JSON.stringify(input), type: "text" }],
-      }),
-    name
-  );
+  assert.equal("model" in properties, false, "picker pin hides model");
+  assert.ok("references" in properties, "an editing model keeps references");
+  assert.match(tool.description, /upload:1 = a\.png/);
+  assert.doesNotMatch(tool.description, /\/api\/files\/a/);
+  const seen: Array<{ input: unknown }> = [];
+  const bridge = await bootBridge(({ input }) => {
+    seen.push({ input });
+    return Promise.resolve({
+      content: [{ text: JSON.stringify(input), type: "text" }],
+    });
+  }, "image_gen");
   try {
     const input = { prompt: "A mountain lake" };
     const result = await withBridgeEnv(bridge, () =>
-      registered[0].execute("image-call", input)
+      registered[0].execute("image-call", input, undefined)
     );
+    // image_gen is the only tool whose envelope carries the Pi tool call id.
+    assert.deepEqual(seen[0]?.input, {
+      params: input,
+      toolCallId: "image-call",
+    });
     assert.deepEqual(result.content, [
-      { text: JSON.stringify(input), type: "text" },
+      {
+        text: JSON.stringify({ params: input, toolCallId: "image-call" }),
+        type: "text",
+      },
     ]);
   } finally {
     await bridge.close();
   }
+});
+
+test("an Auto image tool exposes model, and hides references without an editing model", async () => {
+  const tool = await createImageGenTool({
+    getSetup: async () => imageSetup(),
+    grant: { allowedModelIds: ["z-image-turbo"] },
+    userId: USER_ID,
+  });
+  const { properties } = tool.parameters as {
+    properties: Record<string, unknown>;
+  };
+  assert.ok("model" in properties);
+  assert.equal("references" in properties, false);
+  for (const key of [
+    "operation",
+    "quality",
+    "renderText",
+    "size",
+    "n",
+    "prompt",
+  ]) {
+    assert.ok(key in properties, `${key} is part of the contract`);
+  }
+  // Definitions stay plain JSON Schema for pi's validator.
+  assert.deepEqual((properties.quality as { enum: string[] }).enum, [
+    "fast",
+    "standard",
+    "pro",
+  ]);
 });
 
 test("loopback：工具层失败（ok:false）文案原文转交模型", async () => {

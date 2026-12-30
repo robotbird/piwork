@@ -1,5 +1,6 @@
 import type { Api, Message, Model } from "@earendil-works/pi-ai";
 import type { Skill } from "@earendil-works/pi-coding-agent";
+import type { ImageGenerationGrant } from "@/lib/ai/image-routing";
 import type { RuntimeTool } from "./tools";
 
 /**
@@ -20,6 +21,13 @@ export type ProjectSourcesGrant = {
   projectId: string;
   sources: ProjectSourceReference[];
 };
+
+/**
+ * Image generation grant for one run, assembled by the chat route from the
+ * user's role-scoped catalog. Never accepted from request JSON. Absent = no
+ * image_gen tool. `pinnedModelId` comes only from the chat model picker.
+ */
+export type { ImageGenerationGrant } from "@/lib/ai/image-routing";
 
 export type RuntimeSpec = {
   projectSources?: ProjectSourcesGrant;
@@ -48,10 +56,12 @@ export type RuntimeSpec = {
     fast: Model<Api>;
     quality?: Model<Api>;
   };
-  /** 图像生成通道可用：backend 据此注入 image_gen 工具（与 deliver_file 同款闭包注入） */
-  imageGeneration?: boolean;
-  /** Upstream image model pinned by the chat model selection for this run. */
-  imageModelId?: string;
+  /**
+   * Image generation for this run. Backends inject image_gen only when the
+   * grant exists and the run has a bound hostTools.userId; a pinned model that
+   * cannot be served fails the run before it starts.
+   */
+  imageGeneration?: ImageGenerationGrant;
   /** 基础系统提示（替换 pi 默认 persona） */
   systemPrompt: string;
   /** 追加在会话系统提示之后的段落（skills 段 + 执行段） */

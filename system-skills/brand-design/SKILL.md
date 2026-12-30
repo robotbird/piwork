@@ -3,7 +3,7 @@ name: brand-design
 description: >-
   Design brand visuals: logos, mascots and IP characters, complete VI systems and IP merchandise, from the brief to an anchor-based consistency check across every deliverable. Use whenever the deliverable is a brand asset; general image generation belongs to image-generation.
   品牌视觉设计：Logo、吉祥物 / IP 角色、VI 全案、IP 周边物料，覆盖品牌信息梳理、方向确认与以锚点图保证整套一致性。交付物是品牌资产时用本 skill；普通出图走 image-generation。
-version: 1.1.0
+version: 1.2.0
 license: Apache-2.0
 ---
 
@@ -175,6 +175,6 @@ license: Apache-2.0
 - **没有编造的品牌名、标志、奖项或认证**
 - **图上文字语言统一**
 - **Logo 在小尺寸下仍能认出来**
-- **整套产物都在工作区** — 锚点与所有派生物料都在本对话工作区 `generated/` 下，路径已记录
+- **整套产物都已交付并记录** — 锚点与所有派生物料都以卡片交付，引用键与工具列出的路径已记录
 
 每个 reference 有自己更严的验证清单；**以 reference 的清单为准**。

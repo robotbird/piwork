@@ -114,7 +114,8 @@ const DEFINITIONS = {
 };
 
 export function hostToolsExtensionSource(options: {
-  tools: readonly (keyof typeof DEFINITIONS)[];
+  /** Bridged tool names; image_gen is materialized from `imageTool` instead. */
+  tools: readonly HostToolsBridgeName[];
   imageTool?: Pick<AgentTool, "description" | "label" | "name" | "parameters">;
   /** When the bridge cannot reach the host (e.g. no PIWORK_INFERENCE_URL),
    * tools still register but fail with this honest message — the chat keeps
@@ -124,7 +125,9 @@ export function hostToolsExtensionSource(options: {
   const config = JSON.stringify({
     timeouts: HOST_TOOLS_TIMEOUT_MS,
     tools: [
-      ...options.tools.map((name) => DEFINITIONS[name]),
+      ...options.tools
+        .filter((name) => name in DEFINITIONS)
+        .map((name) => DEFINITIONS[name as keyof typeof DEFINITIONS]),
       ...(options.imageTool ? [options.imageTool] : []),
     ],
     unavailableReason: options.unavailableReason ?? null,
@@ -189,8 +192,14 @@ export default function hostToolsExtension(pi) {
       label: tool.label,
       description: tool.description,
       parameters: tool.parameters,
-      async execute(_toolCallId, params, signal) {
-        return callHostTool(tool.name, params, signal);
+      // image_gen carries the Pi tool call id so the host can dedupe a
+      // resubmitted paid call; other tools keep the plain-params envelope.
+      async execute(toolCallId, params, signal) {
+        const body =
+          tool.name === "image_gen"
+            ? { params, toolCallId }
+            : params;
+        return callHostTool(tool.name, body, signal);
       },
     });
   }
