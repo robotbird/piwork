@@ -1,29 +1,23 @@
 import { z } from "zod";
 import { auth } from "@/app/(auth)/auth";
-import type { ArtifactKind } from "@/components/chat/artifact";
-import {
-  deleteDocumentsByIdAfterTimestamp,
-  getDocumentsById,
-  saveDocument,
-  updateDocumentContent,
-} from "@/lib/db/queries";
+import { getDocumentById } from "@/lib/db/queries";
 import { ChatbotError } from "@/lib/errors";
 
-const documentSchema = z.object({
-  content: z.string(),
-  isManualEdit: z.boolean().optional(),
-  kind: z.enum(["text", "code", "image", "sheet"]),
-  title: z.string(),
-});
-
+/**
+ * 历史 Document 的只读兼容入口（docs/artifact-viewer-plugin-design.md §7）。
+ *
+ * 旧编辑器与写入接口已下线；本路由只为历史消息中的 `tool-createDocument`
+ * 部件提供"最新保存版本"的读取。写入 / 还原 / 建议接口不再提供。
+ * 有文档库条目的历史文档仍优先走 /api/library/[id]。
+ */
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");
 
-  if (!id) {
+  if (!id || !z.uuid().safeParse(id).success) {
     return new ChatbotError(
       "bad_request:api",
-      "Parameter id is missing"
+      "Invalid document id"
     ).toResponse();
   }
 
@@ -33,126 +27,20 @@ export async function GET(request: Request) {
     return new ChatbotError("unauthorized:document").toResponse();
   }
 
-  const documents = await getDocumentsById({ id });
+  const document = await getDocumentById({ id });
 
-  const [document] = documents;
-
-  if (!document) {
+  // 与旧 GET 一致：只允许文档所有者读取
+  if (!document || document.userId !== session.user.id) {
     return new ChatbotError("not_found:document").toResponse();
   }
 
-  if (document.userId !== session.user.id) {
-    return new ChatbotError("forbidden:document").toResponse();
-  }
-
-  return Response.json(documents, { status: 200 });
-}
-
-export async function POST(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const id = searchParams.get("id");
-
-  if (!id) {
-    return new ChatbotError(
-      "bad_request:api",
-      "Parameter id is required."
-    ).toResponse();
-  }
-
-  const session = await auth();
-
-  if (!session?.user) {
-    return new ChatbotError("not_found:document").toResponse();
-  }
-
-  let content: string;
-  let title: string;
-  let kind: ArtifactKind;
-  let isManualEdit: boolean | undefined;
-
-  try {
-    ({ content, isManualEdit, kind, title } = documentSchema.parse(
-      await request.json()
-    ));
-  } catch {
-    return new ChatbotError(
-      "bad_request:api",
-      "Invalid request body."
-    ).toResponse();
-  }
-
-  const documents = await getDocumentsById({ id });
-
-  if (documents.length > 0) {
-    const [doc] = documents;
-
-    if (doc.userId !== session.user.id) {
-      return new ChatbotError("forbidden:document").toResponse();
-    }
-  }
-
-  if (isManualEdit && documents.length > 0) {
-    const result = await updateDocumentContent({ content, id });
-    return Response.json(result, { status: 200 });
-  }
-
-  const document = await saveDocument({
-    content,
-    id,
-    kind,
-    title,
-    userId: session.user.id,
+  return new Response(document.content ?? "", {
+    headers: {
+      "cache-control": "private, no-store",
+      "content-disposition": "inline",
+      "content-security-policy": "sandbox",
+      "content-type": "text/markdown; charset=utf-8",
+      "x-content-type-options": "nosniff",
+    },
   });
-
-  return Response.json(document, { status: 200 });
-}
-
-export async function DELETE(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const id = searchParams.get("id");
-  const timestamp = searchParams.get("timestamp");
-
-  if (!id) {
-    return new ChatbotError(
-      "bad_request:api",
-      "Parameter id is required."
-    ).toResponse();
-  }
-
-  if (!timestamp) {
-    return new ChatbotError(
-      "bad_request:api",
-      "Parameter timestamp is required."
-    ).toResponse();
-  }
-
-  const session = await auth();
-
-  if (!session?.user) {
-    return new ChatbotError("unauthorized:document").toResponse();
-  }
-
-  const documents = await getDocumentsById({ id });
-
-  const [document] = documents;
-
-  if (document.userId !== session.user.id) {
-    return new ChatbotError("forbidden:document").toResponse();
-  }
-
-  const parsedTimestamp = new Date(timestamp);
-
-  if (Number.isNaN(parsedTimestamp.getTime())) {
-    return new ChatbotError(
-      "bad_request:api",
-      "Invalid timestamp."
-    ).toResponse();
-  }
-
-  const documentsDeleted = await deleteDocumentsByIdAfterTimestamp({
-    id,
-    timestamp: parsedTimestamp,
-  });
-
-  return Response.json(documentsDeleted, { status: 200 });
 }

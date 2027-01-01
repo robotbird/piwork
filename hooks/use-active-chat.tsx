@@ -81,12 +81,8 @@ export function ActiveChatProvider({ children }: { children: ReactNode }) {
   const { t, language } = usePreferences();
   const pathname = usePathname();
   const sandboxView = useSearchParams().get("sandbox");
-  const {
-    setDataStream,
-    setReasoningTimings,
-    setToolStatus,
-    setWaitingStatus,
-  } = useDataStream();
+  const { setReasoningTimings, setToolStatus, setWaitingStatus } =
+    useDataStream();
   const { mutate } = useSWRConfig();
 
   const chatIdFromUrl = extractChatId(pathname);
@@ -157,6 +153,11 @@ export function ActiveChatProvider({ children }: { children: ReactNode }) {
     id: chatId,
     messages: initialMessages,
     onData: (dataPart) => {
+      // 新对话首轮生成标题后刷新侧栏历史（原先由 DataStreamHandler 处理）
+      if (dataPart.type === "data-chat-title") {
+        mutate(unstable_serialize(getChatHistoryPaginationKey));
+        return;
+      }
       if (dataPart.type === "data-waiting-status") {
         setWaitingStatus(dataPart.data);
         return;
@@ -172,8 +173,7 @@ export function ActiveChatProvider({ children }: { children: ReactNode }) {
         dataPart.type === "data-web-source" ||
         dataPart.type === "data-web-search"
       ) {
-        // The SDK already appends these to message parts. They must not
-        // enter the artifact stream or initialize an unrelated artifact.
+        // SDK 会把这些 part 追加进消息；预览面板只响应用户点击，不在这里打开
         return;
       }
       if (dataPart.type === "data-runtime-cursor") {
@@ -188,9 +188,7 @@ export function ActiveChatProvider({ children }: { children: ReactNode }) {
         setReasoningTimings((timings) =>
           appendReasoningTiming(timings, dataPart.data)
         );
-        return;
       }
-      setDataStream((ds) => (ds ? [...ds, dataPart] : []));
     },
     onError: (error) => {
       if (error.message?.includes("AI Gateway requires a valid credit card")) {
@@ -394,9 +392,7 @@ export function ActiveChatProvider({ children }: { children: ReactNode }) {
       !!chatData &&
       !chatData.isReadonly &&
       status === "ready",
-    initialMessages,
     resumeStream,
-    setMessages,
   });
 
   const isReadonly =

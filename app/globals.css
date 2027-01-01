@@ -742,97 +742,6 @@ samp {
   animation: glow-pulse 2s ease-in-out infinite;
 }
 
-.ProseMirror {
-  outline: none;
-}
-
-.cm-editor {
-  font-family: var(--font-mono) !important;
-  @apply bg-transparent! outline-hidden! text-sm! leading-[1.6]!;
-}
-
-.cm-gutters {
-  @apply bg-transparent! border-r-0! outline-hidden!;
-}
-
-.cm-gutter.cm-lineNumbers {
-  @apply min-w-[3rem] text-muted-foreground/40 text-[11px]!;
-}
-
-.cm-scroller {
-  @apply overflow-auto!;
-}
-
-.ͼo.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
-.ͼo.cm-selectionBackground,
-.ͼo.cm-content::selection {
-  background: color-mix(in srgb, var(--link) 15%, transparent) !important;
-}
-
-.dark
-  .ͼo.cm-focused
-  > .cm-scroller
-  > .cm-selectionLayer
-  .cm-selectionBackground,
-.dark .ͼo.cm-selectionBackground,
-.dark .ͼo.cm-content::selection {
-  background: color-mix(in srgb, var(--link) 20%, transparent) !important;
-}
-
-.cm-activeLine {
-  @apply bg-muted/50! rounded-sm!;
-}
-
-.cm-activeLineGutter {
-  @apply bg-transparent!;
-}
-
-.cm-activeLineGutter .cm-gutterElement {
-  color: var(--foreground) !important;
-  opacity: 0.7;
-}
-
-.cm-gutter.cm-lineNumbers .cm-gutterElement {
-  padding-right: 12px !important;
-}
-
-.cm-foldGutter {
-  @apply min-w-3;
-}
-
-.cm-cursor {
-  border-left-color: var(--link) !important;
-  border-left-width: 2px !important;
-}
-
-.cm-matchingBracket {
-  outline: 1px solid color-mix(in srgb, var(--link) 30%, transparent);
-  background: color-mix(in srgb, var(--link) 12%, transparent) !important;
-  border-radius: 2px;
-}
-
-.suggestion-highlight {
-  color: var(--foreground);
-  cursor: pointer;
-  -webkit-user-select: none;
-  user-select: none;
-  background: var(--link-soft);
-  border-radius: calc(var(--radius) - 4px);
-  transition: background-color 0.15s ease;
-}
-
-.suggestion-highlight:hover {
-  background: color-mix(in srgb, var(--link-soft) 70%, var(--link) 30%);
-}
-
-.dark .suggestion-highlight {
-  background: color-mix(in srgb, var(--link) 25%, transparent);
-}
-
-.dark .suggestion-highlight:hover {
-  background: color-mix(in srgb, var(--link) 35%, transparent);
-}
-
 @layer base {
   * {
     scrollbar-color: oklch(0 0 0 / 0.12) transparent;
@@ -874,10 +783,6 @@ samp {
   }
 }
 
-[data-testid="artifact"] {
-  isolation: isolate;
-}
-
 /* Slash 命令/技能面板：恢复可见的细滚动条（覆盖 CommandList 的 no-scrollbar） */
 .skill-menu [data-slot="command-list"] {
   scrollbar-color: oklch(0 0 0 / 0.18) transparent;
@@ -910,8 +815,8 @@ samp {
 input[data-slot="chat-search-input"],
 input[data-slot="chat-search-input"]:focus,
 input[data-slot="chat-search-input"]:focus-visible {
-  border: 0 !important;
   outline: none !important;
   outline-offset: 0 !important;
+  border: 0 !important;
   box-shadow: none !important;
 }

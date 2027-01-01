@@ -6,15 +6,14 @@ import { usePreferences } from "@/components/preferences-provider";
 import { useSidebar } from "@/components/ui/sidebar";
 import { useActiveChat } from "@/hooks/use-active-chat";
 import {
-  initialArtifactData,
-  useArtifact,
-  useArtifactSelector,
+  ArtifactPanelProvider,
+  useArtifactPanelVisible,
+  useEnterArtifactChat,
 } from "@/hooks/use-artifact";
 import type { Attachment, ChatMessage } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Artifact } from "./artifact";
+import { ArtifactPanel } from "./artifact-panel";
 import { ChatHeader } from "./chat-header";
-import { DataStreamHandler } from "./data-stream-handler";
 import { Greeting } from "./greeting";
 import { submitEditedMessage } from "./message-editor";
 import {
@@ -25,9 +24,10 @@ import {
 import { Messages } from "./messages";
 import { MultimodalInput } from "./multimodal-input";
 
-export function ChatShell() {
+function ChatShellContent() {
   const { t } = usePreferences();
   const { isMobile } = useSidebar();
+  const isArtifactVisible = useArtifactPanelVisible();
   const pathname = usePathname();
   const {
     chatId,
@@ -102,8 +102,7 @@ export function ChatShell() {
     }
     return () => controller.abort();
   }, [chatId, hasMessages]);
-  const isArtifactVisible = useArtifactSelector((state) => state.isVisible);
-  const { setArtifact } = useArtifact();
+  useEnterArtifactChat(chatId);
   const conversationTitle = useMemo(() => {
     const firstUserMessage = messages.find(
       (message) => message.role === "user"
@@ -131,12 +130,11 @@ export function ChatShell() {
     if (prevChatIdRef.current !== chatId) {
       prevChatIdRef.current = chatId;
       stopRef.current();
-      setArtifact(initialArtifactData);
       setEditingMessage(null);
       setAttachments([]);
       setSelectedSources(null);
     }
-  }, [chatId, setArtifact]);
+  }, [chatId]);
 
   const handleEditMessage = useCallback(
     (msg: ChatMessage) => {
@@ -274,24 +272,19 @@ export function ChatShell() {
           </div>
         </div>
 
-        <Artifact
-          addToolApprovalResponse={addToolApprovalResponse}
-          attachments={attachments}
-          chatId={chatId}
-          input={input}
-          isReadonly={isReadonly}
-          messages={messages}
-          regenerate={regenerate}
-          selectedModelId={currentModelId}
-          selectedVisibilityType={visibilityType}
-          sendMessage={sendMessage}
-          setAttachments={setAttachments}
-          setInput={setInput}
-          setMessages={setMessages}
-          status={status}
-          stop={stop}
-          votes={votes}
-        />
+        {!isMobile && !isProjectPageRoute ? (
+          <div
+            className={cn(
+              "shrink-0 transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
+              isArtifactVisible ? "w-[60%]" : "w-0"
+            )}
+            data-testid="artifact-panel-slot"
+          >
+            <div className="h-dvh">
+              <ArtifactPanel isMobile={false} />
+            </div>
+          </div>
+        ) : null}
         {sourcesSelection && activeMessageId ? (
           <MessageSourcesPanel
             messageId={activeMessageId}
@@ -303,7 +296,16 @@ export function ChatShell() {
         ) : null}
       </div>
 
-      <DataStreamHandler />
+      {isMobile ? <ArtifactPanel isMobile /> : null}
     </>
+  );
+}
+
+/** 面板状态以会话为作用域；Provider 包住整个聊天 Shell */
+export function ChatShell() {
+  return (
+    <ArtifactPanelProvider>
+      <ChatShellContent />
+    </ArtifactPanelProvider>
   );
 }

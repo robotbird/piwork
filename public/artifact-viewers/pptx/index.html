@@ -1,0 +1,26 @@
+<!doctype html>
+<!--
+  PPTX 隔离渲染入口（docs/artifact-viewer-plugin-design.md §6）。
+  宿主以 <iframe sandbox="allow-scripts" src="/artifact-viewers/pptx/index.html"> 加载：
+  文档处于 opaque origin，拿不到 piwork 的 cookie / 存储 / 父页面 DOM。
+  CSP：只允许同目录 renderer.js、内联样式、data:/blob: 图片；禁止联网、
+  子框架、表单、外链导航、弹窗。renderer.js 由 scripts/build-artifact-viewers.mts 生成。
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <style>
+      html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+      #stage { position: absolute; left: 0; top: 0; transform-origin: left top; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.2); }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <script src="./renderer.js"></script>
+  </body>
+</html>

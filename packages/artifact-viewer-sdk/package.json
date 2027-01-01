@@ -1,0 +1,21 @@
+{
+  "name": "@piwork/artifact-viewer-sdk",
+  "version": "0.1.0",
+  "description": "piwork artifact viewer plugin contract (artifact-viewers/<id>)",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "peerDependencies": {
+    "react": "*",
+    "zod": "*"
+  }
+}

@@ -541,10 +541,7 @@ export async function POST(request: Request) {
       ...(imageModelId ? { pinnedImageModelId: imageModelId } : {}),
     });
 
-    const baseSystemPrompt = systemPrompt({
-      requestHints,
-      supportsTools: false,
-    });
+    const baseSystemPrompt = systemPrompt({ requestHints });
     const executionPrompt = workspaceDir
       ? buildExecutionSystemPrompt(workspaceDir, workspaceAttachmentFiles)
       : "";

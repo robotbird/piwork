@@ -23,6 +23,9 @@
       "@/*": ["./*"],
       "@piwork/model-provider-sdk": [
         "./packages/model-provider-sdk/src/index.ts"
+      ],
+      "@piwork/artifact-viewer-sdk": [
+        "./packages/artifact-viewer-sdk/src/index.ts"
       ]
     },
     "strictNullChecks": true

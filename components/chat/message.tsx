@@ -1,27 +1,23 @@
 "use client";
 
 import type { UseChatHelpers } from "@ai-sdk/react";
-import { useTranslations } from "next-intl";
 import { useCallback } from "react";
 import { useActiveChat } from "@/hooks/use-active-chat";
+import { useArtifactPanel } from "@/hooks/use-artifact";
 import { isChatFileUrl } from "@/lib/ai/attachment-types";
+import {
+  documentRefFromLegacyToolPart,
+  type FileRef,
+  fileRefFromUrl,
+} from "@/lib/artifact-viewers/source";
 import { formatToolStatus } from "@/lib/chat/tool-status";
 import type { Vote } from "@/lib/db/schema";
 import type { ChatMessage } from "@/lib/types";
 import { cn, sanitizeText } from "@/lib/utils";
 import { MessageContent, MessageResponse } from "../ai-elements/message";
 import { Shimmer } from "../ai-elements/shimmer";
-import {
-  Tool,
-  ToolContent,
-  ToolHeader,
-  ToolInput,
-  ToolOutput,
-} from "../ai-elements/tool";
 import { usePreferences } from "../preferences-provider";
 import { useDataStream } from "./data-stream-provider";
-import { DocumentToolResult } from "./document";
-import { DocumentPreview } from "./document-preview";
 import { MessageActions } from "./message-actions";
 import {
   MessageReasoning,
@@ -32,7 +28,6 @@ import { MessageWebSearch } from "./message-web-search";
 import { PreviewAttachment } from "./preview-attachment";
 import { TextAttachmentPreview } from "./text-attachment-preview";
 import { UserAvatar } from "./user-avatar";
-import { Weather } from "./weather";
 
 function WaitingText() {
   const { t } = usePreferences();
@@ -88,51 +83,108 @@ function ToolStatusText() {
   );
 }
 
-function ToolApprovalActions({
-  addToolApprovalResponse,
-  approvalId,
+type DeliveredFile = {
+  contentType: string;
+  downloadUrl?: string;
+  filename: string;
+  url: string;
+};
+
+/** 助手交付文件卡片：主体打开预览，角标下载 */
+function DeliveredFileCard({
+  downloadHref,
+  file,
+  messageId,
 }: {
-  addToolApprovalResponse: UseChatHelpers<ChatMessage>["addToolApprovalResponse"];
-  approvalId: string;
+  downloadHref: string;
+  file: DeliveredFile;
+  messageId: string;
 }) {
-  const { t } = usePreferences();
-  const handleDeny = useCallback(() => {
-    addToolApprovalResponse({
-      approved: false,
-      id: approvalId,
-      reason: "User denied weather lookup",
-    });
-  }, [addToolApprovalResponse, approvalId]);
-
-  const handleAllow = useCallback(() => {
-    addToolApprovalResponse({
-      approved: true,
-      id: approvalId,
-    });
-  }, [addToolApprovalResponse, approvalId]);
-
+  const { open } = useArtifactPanel();
+  const ref = fileRefFromUrl(file.url);
+  const handleOpen = useCallback(() => {
+    if (ref) {
+      open({
+        contentType: file.contentType,
+        downloadUrl: downloadHref,
+        filename: file.filename,
+        messageId,
+        ref,
+      });
+    }
+  }, [downloadHref, file, messageId, open, ref]);
   return (
-    <div className="flex items-center justify-end gap-2 border-t px-4 py-3">
-      <button
-        className="rounded-md px-3 py-1.5 text-muted-foreground text-sm transition-colors hover:bg-muted hover:text-foreground"
-        onClick={handleDeny}
-        type="button"
-      >
-        {t("chat.deny")}
-      </button>
-      <button
-        className="rounded-md bg-primary px-3 py-1.5 text-primary-foreground text-sm transition-colors hover:bg-primary/90"
-        onClick={handleAllow}
-        type="button"
-      >
-        {t("chat.allow")}
-      </button>
+    <div className="flex flex-row gap-2">
+      <PreviewAttachment
+        attachment={{
+          contentType: file.contentType,
+          name: file.filename,
+          url: file.url,
+        }}
+        downloadHref={downloadHref}
+        onOpen={ref ? handleOpen : undefined}
+      />
+    </div>
+  );
+}
+
+/** 用户已发送附件卡片（输入框内待发送附件不走这里） */
+function SentAttachmentCard({
+  attachment,
+  messageId,
+}: {
+  attachment: { filename?: string; mediaType: string; url: string };
+  messageId: string;
+}) {
+  const { open } = useArtifactPanel();
+  const ref = fileRefFromUrl(attachment.url);
+  const name =
+    attachment.filename ??
+    decodeURIComponent(attachment.url.split("/").pop() ?? "file");
+  const handleOpen = useCallback(() => {
+    if (ref) {
+      open({
+        contentType: attachment.mediaType,
+        filename: name,
+        messageId,
+        ref,
+      });
+    }
+  }, [attachment.mediaType, messageId, name, open, ref]);
+  return (
+    <PreviewAttachment
+      attachment={{
+        contentType: attachment.mediaType,
+        name,
+        url: attachment.url,
+      }}
+      onOpen={ref ? handleOpen : undefined}
+    />
+  );
+}
+
+/** 历史 tool-createDocument 部件：只读文件卡（最新保存版本） */
+function LegacyDocumentCard({ name, ref }: { name: string; ref: FileRef }) {
+  const { open } = useArtifactPanel();
+  const handleOpen = useCallback(
+    () => open({ contentType: "text/markdown", filename: name, ref }),
+    [name, open, ref]
+  );
+  return (
+    <div className="flex flex-row gap-2">
+      <PreviewAttachment
+        attachment={{
+          contentType: "text/markdown",
+          name,
+          url: `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/document?id=${ref.id}`,
+        }}
+        onOpen={handleOpen}
+      />
     </div>
   );
 }
 
 const PurePreviewMessage = ({
-  addToolApprovalResponse,
   chatId,
   message,
   vote,
@@ -154,7 +206,6 @@ const PurePreviewMessage = ({
   requiresScrollPadding: boolean;
   onEdit?: (message: ChatMessage) => void;
 }) => {
-  const t = useTranslations("chat");
   const { participants } = useActiveChat();
 
   // 协作对话（参与者 > 1）展示用户消息归属：按消息 userId 匹配参与者，
@@ -211,15 +262,10 @@ const PurePreviewMessage = ({
     >
       <div className="flex flex-row justify-end gap-2">
         {attachmentsFromMessage.map((attachment) => (
-          <PreviewAttachment
-            attachment={{
-              contentType: attachment.mediaType,
-              name:
-                attachment.filename ??
-                decodeURIComponent(attachment.url.split("/").pop() ?? "file"),
-              url: attachment.url,
-            }}
+          <SentAttachmentCard
+            attachment={attachment}
             key={attachment.url}
+            messageId={message.id}
           />
         ))}
       </div>
@@ -269,154 +315,19 @@ const PurePreviewMessage = ({
       );
     }
 
-    if (type === "tool-getWeather") {
-      const { toolCallId, state } = part;
-      const approvalId = (part as { approval?: { id: string } }).approval?.id;
-      const isDenied =
-        state === "output-denied" ||
-        (state === "approval-responded" &&
-          (part as { approval?: { approved?: boolean } }).approval?.approved ===
-            false);
-      const widthClass = "w-[min(100%,450px)]";
-
-      if (state === "output-available") {
-        return (
-          <div className={widthClass} key={toolCallId}>
-            <Weather weatherAtLocation={part.output} />
-          </div>
-        );
+    // 历史 tool-createDocument / tool-updateDocument 部件：旧编辑器已下线，
+    // 以只读文件卡呈现最新保存版本（设计文档 §7 兼容）。
+    if (type === "tool-createDocument" || type === "tool-updateDocument") {
+      const output = part.output as
+        | { id?: unknown; title?: unknown }
+        | undefined;
+      const ref = documentRefFromLegacyToolPart(output?.id);
+      if (!ref || !("state" in part) || part.state !== "output-available") {
+        return null;
       }
-
-      if (isDenied) {
-        return (
-          <div className={widthClass} key={toolCallId}>
-            <Tool className="w-full" defaultOpen={true}>
-              <ToolHeader state="output-denied" type="tool-getWeather" />
-              <ToolContent>
-                <div className="px-4 py-3 text-muted-foreground text-sm">
-                  {t("weatherLookupDenied")}
-                </div>
-              </ToolContent>
-            </Tool>
-          </div>
-        );
-      }
-
-      if (state === "approval-responded") {
-        return (
-          <div className={widthClass} key={toolCallId}>
-            <Tool className="w-full" defaultOpen={true}>
-              <ToolHeader state={state} type="tool-getWeather" />
-              <ToolContent>
-                <ToolInput input={part.input} />
-              </ToolContent>
-            </Tool>
-          </div>
-        );
-      }
-
-      return (
-        <div className={widthClass} key={toolCallId}>
-          <Tool className="w-full" defaultOpen={true}>
-            <ToolHeader state={state} type="tool-getWeather" />
-            <ToolContent>
-              {(state === "input-available" ||
-                state === "approval-requested") && (
-                <ToolInput input={part.input} />
-              )}
-              {state === "approval-requested" && approvalId && (
-                <ToolApprovalActions
-                  addToolApprovalResponse={addToolApprovalResponse}
-                  approvalId={approvalId}
-                />
-              )}
-            </ToolContent>
-          </Tool>
-        </div>
-      );
-    }
-
-    if (type === "tool-createDocument") {
-      const { toolCallId } = part;
-
-      if (part.output && "error" in part.output) {
-        return (
-          <div
-            className="rounded-lg border border-destructive/25 bg-destructive/5 p-4 text-destructive"
-            key={toolCallId}
-          >
-            {t("documentCreateError", { error: String(part.output.error) })}
-          </div>
-        );
-      }
-
-      return (
-        <DocumentPreview
-          isReadonly={isReadonly}
-          key={toolCallId}
-          result={part.output}
-        />
-      );
-    }
-
-    if (type === "tool-updateDocument") {
-      const { toolCallId } = part;
-
-      if (part.output && "error" in part.output) {
-        return (
-          <div
-            className="rounded-lg border border-destructive/25 bg-destructive/5 p-4 text-destructive"
-            key={toolCallId}
-          >
-            {t("documentUpdateError", { error: String(part.output.error) })}
-          </div>
-        );
-      }
-
-      return (
-        <div className="relative" key={toolCallId}>
-          <DocumentPreview
-            args={{ ...part.output, isUpdate: true }}
-            isReadonly={isReadonly}
-            result={part.output}
-          />
-        </div>
-      );
-    }
-
-    if (type === "tool-requestSuggestions") {
-      const { toolCallId, state } = part;
-
-      return (
-        <Tool
-          className="w-[min(100%,450px)]"
-          defaultOpen={true}
-          key={toolCallId}
-        >
-          <ToolHeader state={state} type="tool-requestSuggestions" />
-          <ToolContent>
-            {state === "input-available" && <ToolInput input={part.input} />}
-            {state === "output-available" && (
-              <ToolOutput
-                errorText={undefined}
-                output={
-                  "error" in part.output ? (
-                    <div className="rounded-sm border border-destructive/25 p-2 text-destructive">
-                      {t("errorLabel", { error: String(part.output.error) })}
-                    </div>
-                  ) : (
-                    <DocumentToolResult
-                      isReadonly={isReadonly}
-                      result={part.output}
-                      type="request-suggestions"
-                    />
-                  )
-                }
-              />
-            )}
-          </ToolContent>
-        </Tool>
-      );
+      const name =
+        typeof output?.title === "string" ? output.title : "document";
+      return <LegacyDocumentCard key={key} name={name} ref={ref} />;
     }
 
     if (type === "data-delivered-file") {
@@ -424,18 +335,13 @@ const PurePreviewMessage = ({
       const downloadHref = isChatFileUrl(file.url)
         ? `${file.url}?download=1`
         : (file.downloadUrl ?? file.url);
-
       return (
-        <div className="flex flex-row gap-2" key={key}>
-          <PreviewAttachment
-            attachment={{
-              contentType: file.contentType,
-              name: file.filename,
-              url: file.url,
-            }}
-            downloadHref={downloadHref}
-          />
-        </div>
+        <DeliveredFileCard
+          downloadHref={downloadHref}
+          file={file}
+          key={key}
+          messageId={message.id}
+        />
       );
     }
 

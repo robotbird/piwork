@@ -20,11 +20,14 @@ piwork is built on [Pi Agent](https://github.com/earendil-works/pi). Before impl
 | `lib/runtime/sandbox` | Pi-agnostic SandboxProvider/SandboxHandle/SandboxChannel seam |
 | `lib/runtime/run` | RunManager, subscription/replay, run persistence, final message assembly |
 | `lib/ai` | Pi sessions, models, tools, skills, attachment assembly; prefer official SDK calls |
+| `lib/artifact-viewers` | File preview host: trusted file references, byte-limited reads, viewer registry and the panel state machine (no UI, no Pi dependency) |
+| `artifact-viewers/<id>/` | Built-in file viewers (`plugin.ts` declaration + lazy `viewer.tsx`); add one folder and one registry line per new format |
+| `packages/artifact-viewer-sdk` | Internal viewer contract (`@piwork/artifact-viewer-sdk`): what a viewer may see and report |
 | `system-skills/` | Built-in skills shipped with piwork and synced into `.pi/skills` at startup; naming and description rules in `system-skills/README.md` |
 | `lib/collab` | In-process realtime collaboration event hub |
 | `lib/pi-packages`, `lib/mcp`, `lib/model-plugins` | Pi Package, MCP, and model provider plugin integration boundaries |
 | `lib/db`, `lib/admin` | Schema, migrations, queries, and admin domain rules |
-| `packages/`, `plugins/` | Reusable SDK and in-repo plugin examples |
+| `packages/`, `plugins/` | Reusable SDK and in-repo plugin examples (model-provider-sdk, artifact-viewer-sdk) |
 | `docker/` | Sandbox runtime image (full pi preinstalled, version synced with `package.json`; installs what `system-skills/*/requirements.txt` declare) |
 | `tests/` | All automated tests, fixtures, and test support code |
 
@@ -35,6 +38,7 @@ piwork is built on [Pi Agent](https://github.com/earendil-works/pi). Before impl
 - Data access lives in the `lib/db` query layer; routes handle auth and orchestration.
 - Sandbox routing failures are fail-closed: never silently fall back to in-process execution.
 - Tests go in `tests/unit` or `tests/e2e` (fixtures and support code under `tests/`); never create `*.test.*` files inside `app/` or `lib/`.
+- File viewers: add `artifact-viewers/<id>/` (declaration + lazy viewer) and one line in `lib/artifact-viewers/registry.ts`; viewers receive host-limited `content`/`file`, never raw URLs or fetch. Run `pnpm test:artifact-viewers` and `pnpm test:artifact-viewers:ui`.
 
 ## Language conventions
 

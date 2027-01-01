@@ -13,7 +13,6 @@ import {
   lt,
   type SQL,
 } from "drizzle-orm";
-import type { ArtifactKind } from "@/components/chat/artifact";
 import type { VisibilityType } from "@/components/chat/visibility-selector";
 import { ChatbotError } from "../errors";
 import { deleteChatWithFiles } from "./chat-deletion-queries";
@@ -464,7 +463,7 @@ export async function saveDocument({
 }: {
   id: string;
   title: string;
-  kind: ArtifactKind;
+  kind: "code" | "image" | "sheet" | "text";
   content: string;
   userId: string;
 }) {

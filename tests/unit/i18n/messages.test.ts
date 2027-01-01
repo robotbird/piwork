@@ -131,7 +131,7 @@ function sources(root: string): string[] {
 
 test("application UI has no hardcoded Chinese literals or English JSX display text", () => {
   const failures: string[] = [];
-  for (const path of ["app", "components", "hooks", "artifacts"].flatMap(
+  for (const path of ["app", "components", "hooks", "artifact-viewers"].flatMap(
     sources
   )) {
     const source = ts.createSourceFile(
