@@ -21,6 +21,8 @@ const contentTypes: Record<string, string> = {
   "notes.txt": "text/plain",
   "page.html": "text/html",
   "pixel.png": "image/png",
+  "release-notes.docx":
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 };
 const fixtureBytes = new Map<string, Buffer>();
 for (const name of Object.keys(contentTypes)) {
@@ -319,8 +321,30 @@ try {
   );
   assert.equal(external().length, 0);
 
+  // ---- Word：mammoth 转换 → 静态沙箱；标题 / 粗体 / 列表渲染，外链 href 剥离，图片为 data: ----
+  await page.getByTestId("open-release-notes.docx").click();
+  const docxPanel = page.getByTestId("artifact-viewer-docx");
+  await expect(docxPanel).toBeVisible({ timeout: 20_000 });
+  await expect(docxPanel.locator("iframe")).toHaveAttribute("sandbox", "");
+  const docFrame = docxPanel.frameLocator("iframe");
+  await expect(docFrame.locator("h1")).toHaveText("Pi-1.6.1 Release Notes", {
+    timeout: 30_000,
+  });
+  await expect(docFrame.locator("strong")).toHaveText("bold");
+  await expect(docFrame.locator("li")).toHaveText("Item one");
+  assert.equal(
+    await docFrame.locator("a").getAttribute("href"),
+    null,
+    "Word 外链 href 应被剥离"
+  );
+  await expect(docFrame.locator("img")).toHaveAttribute(
+    "src",
+    /^data:image\/png;base64,/
+  );
+  assert.equal(external().length, 0, "Word 查看不得访问外部资源");
+
   // ---- 多标签：5 个 Tab；切回 PDF 激活同一标签并重新读取 ----
-  await expect(page.getByRole("tab")).toHaveCount(5);
+  await expect(page.getByRole("tab")).toHaveCount(6);
   const pdfReadsBefore = requests.filter((r) =>
     r.url.endsWith("/api/files/hello.pdf")
   ).length;
@@ -332,7 +356,7 @@ try {
     (await page.getByTestId("state").textContent()) ?? "{}"
   );
   assert.equal(state.active, "file:hello.pdf");
-  assert.equal(state.tabs.length, 5);
+  assert.equal(state.tabs.length, 6);
   assert.ok(
     requests.filter((r) => r.url.endsWith("/api/files/hello.pdf")).length >
       pdfReadsBefore,
@@ -368,6 +392,7 @@ try {
     "budget.xlsx",
     "pixel.png",
     "notes.txt",
+    "release-notes.docx",
     "page.html",
     "deck.pptx",
   ]) {
@@ -387,7 +412,7 @@ try {
   );
   assert.deepEqual(pageErrors, [], "页面不应有未捕获异常");
   console.log(
-    `PASS: pdf/xlsx/image/text/html 渲染、html 静态隔离、pptx 隔离 iframe 协议、多标签与关闭清理（${requests.length} 次请求，0 次外链）`
+    `PASS: pdf/xlsx/image/text/html/docx 渲染、html 静态隔离、pptx 隔离 iframe 协议、多标签与关闭清理（${requests.length} 次请求，0 次外链）`
   );
 } finally {
   await browser?.close();

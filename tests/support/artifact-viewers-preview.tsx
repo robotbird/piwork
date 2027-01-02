@@ -24,6 +24,12 @@ const files = [
   { contentType: "text/plain", filename: "notes.txt", id: "notes.txt" },
   {
     contentType:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    filename: "release-notes.docx",
+    id: "release-notes.docx",
+  },
+  {
+    contentType:
       "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     filename: "deck.pptx",
     id: "deck.pptx",

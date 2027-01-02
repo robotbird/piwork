@@ -44,6 +44,7 @@ test("every registered viewer declaration is valid and uniquely identified", asy
     "pptx",
     "xlsx",
     "image",
+    "docx",
     "html",
     "markdown",
     "text",

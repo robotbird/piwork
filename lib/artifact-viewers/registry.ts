@@ -6,6 +6,7 @@ import {
 /** 注册表里的一个查看器 = 已类型标注、待校验的 manifest */
 export type ArtifactViewerPlugin = ArtifactViewerManifest;
 
+import docx from "@/artifact-viewers/docx/plugin";
 import html from "@/artifact-viewers/html/plugin";
 import image from "@/artifact-viewers/image/plugin";
 import markdown from "@/artifact-viewers/markdown/plugin";
@@ -30,6 +31,7 @@ export const artifactViewerPlugins: readonly ArtifactViewerPlugin[] = [
   pptx,
   xlsx,
   image,
+  docx,
   html,
   markdown,
   text,
