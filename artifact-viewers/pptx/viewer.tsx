@@ -1,13 +1,18 @@
 "use client";
 
 import type { ArtifactViewerProps } from "@piwork/artifact-viewer-sdk";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Columns2,
+  Minimize,
+  Play,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ViewerIconButton,
   ViewerNotice,
-  ViewerState,
   ViewerToolbar,
 } from "../_shared/viewer-ui";
 
@@ -15,11 +20,23 @@ import {
 const RENDER_WIDTH = 1280;
 const RENDER_HEIGHT = 720;
 
+type FitMode = "actual" | "fit" | number;
+type FitChoice = "actual" | "fit" | "0.5" | "0.75" | "1" | "1.25" | "1.5";
+
 type RendererMessage =
+  | { collapsed: boolean; type: "thumbs" }
   | { index: number; type: "slide" }
   | { message: string; type: "error" }
+  | { on: boolean; type: "presenting" }
   | { slides: number; type: "ready" }
   | { type: "bootstrapped" };
+
+type HostMessage =
+  | { bytes: ArrayBuffer; height: number; type: "load"; width: number }
+  | { collapsed: boolean; type: "setThumbs" }
+  | { fit: FitMode; type: "fit" }
+  | { index: number; type: "goto" }
+  | { on: boolean; type: "present" };
 
 type LoadState =
   | { kind: "error"; message: string }
@@ -29,12 +46,16 @@ type LoadState =
 /**
  * PPTX 查看器：pptx-preview 运行在隔离的 sandbox iframe 里（设计文档 §6）。
  *
+ * 布局参考 ChatGPT 的演示文稿查看器：左侧缩略图栏（可折叠、懒渲染、当前页
+ * 高亮）+ 右侧当前页大图（适应窗口 / 实际大小 / 比例）+ 演示模式 + 键盘翻页。
+ * 这些都在 iframe 内实现；宿主只提供工具栏并转发有限消息。
+ *
  * - iframe 只给 allow-scripts（无 allow-same-origin）：文档处于 opaque origin，
  *   拿不到 piwork 的 cookie / 存储 / 父页面 DOM。
- * - 字节经 postMessage 结构化克隆下发；只接受 ready / slide / error 有限消息，
- *   且必须同时满足 event.source === iframe.contentWindow 与 origin === "null"。
+ * - 字节经 postMessage 结构化克隆下发；只接受有限消息，且必须同时满足
+ *   event.source === iframe.contentWindow 与 origin === "null"。
  * - 关闭 / 切换时直接卸载 iframe，渲染器随之销毁。
- * 位置快照：{ slide }。
+ * 位置快照：{ slide, fit, thumbsCollapsed }。
  */
 export default function PptxViewer({
   content,
@@ -48,23 +69,42 @@ export default function PptxViewer({
     typeof initialView.slide === "number" ? Math.max(0, initialView.slide) : 0
   );
   const [bootstrapped, setBootstrapped] = useState(false);
+  const [presenting, setPresenting] = useState(false);
+  const [thumbsCollapsed, setThumbsCollapsed] = useState(
+    initialView.thumbsCollapsed === true
+  );
+  const [fitChoice, setFitChoice] = useState<FitChoice>(
+    typeof initialView.fit === "string" &&
+      ["actual", "fit", "0.5", "0.75", "1", "1.25", "1.5"].includes(
+        initialView.fit
+      )
+      ? (initialView.fit as FitChoice)
+      : "fit"
+  );
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const bytesRef = useRef<ArrayBuffer | null>(null);
   const sentFor = useRef<string | null>(null);
 
   const rendererSrc = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/artifact-viewers/pptx/index.html`;
 
-  // 预先取出字节（宿主已限额）；等渲染器发来 bootstrapped 后一次性下发
+  const post = useCallback((message: HostMessage) => {
+    iframeRef.current?.contentWindow?.postMessage(message, "*");
+  }, []);
+
+  // 预先取出字节（宿主已限额），bootstrapped 后一次性下发
   useEffect(() => {
     if (content.kind !== "bytes") {
       return;
     }
     let cancelled = false;
-    void content.blob.arrayBuffer().then((buffer) => {
-      if (!cancelled) {
-        bytesRef.current = buffer;
-      }
-    });
+    content.blob
+      .arrayBuffer()
+      .then((buffer) => {
+        if (!cancelled) {
+          bytesRef.current = buffer;
+        }
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -74,22 +114,22 @@ export default function PptxViewer({
     if (!bootstrapped || sentFor.current !== null) {
       return;
     }
-    const frame = iframeRef.current;
     const bytes = bytesRef.current;
-    if (!frame?.contentWindow || !bytes) {
+    if (!bytes) {
       return;
     }
     sentFor.current = "sent";
-    frame.contentWindow.postMessage(
-      {
-        bytes,
-        height: RENDER_HEIGHT,
-        type: "load",
-        width: RENDER_WIDTH,
-      } satisfies RendererHostMessage,
-      "*"
-    );
-  }, [bootstrapped]);
+    post({
+      bytes,
+      height: RENDER_HEIGHT,
+      type: "load",
+      width: RENDER_WIDTH,
+    });
+    // 恢复上次的缩略图折叠状态
+    if (thumbsCollapsed) {
+      post({ collapsed: true, type: "setThumbs" });
+    }
+  }, [bootstrapped, post, thumbsCollapsed]);
 
   const onMessage = useCallback(
     (event: MessageEvent<RendererMessage>) => {
@@ -101,26 +141,33 @@ export default function PptxViewer({
       if (event.origin !== "null") {
         return;
       }
-      const data = event.data;
+      const { data } = event;
       if (!data || typeof data !== "object") {
         return;
       }
-      if (data.type === "bootstrapped") {
-        setBootstrapped(true);
-        return;
-      }
-      if (data.type === "ready") {
-        setState({ kind: "ready", slides: data.slides });
-        onStatus("ready");
-        return;
-      }
-      if (data.type === "slide") {
-        setSlide(data.index);
-        return;
-      }
-      if (data.type === "error") {
-        setState({ kind: "error", message: data.message });
-        onStatus("invalid", data.message);
+      switch (data.type) {
+        case "bootstrapped":
+          setBootstrapped(true);
+          return;
+        case "ready":
+          setState({ kind: "ready", slides: data.slides });
+          onStatus("ready");
+          return;
+        case "slide":
+          setSlide(data.index);
+          return;
+        case "thumbs":
+          setThumbsCollapsed(data.collapsed);
+          return;
+        case "presenting":
+          setPresenting(data.on);
+          return;
+        case "error":
+          setState({ kind: "error", message: data.message });
+          onStatus("invalid", data.message);
+          return;
+        default:
+          return;
       }
     },
     [onStatus]
@@ -131,35 +178,81 @@ export default function PptxViewer({
     return () => window.removeEventListener("message", onMessage);
   }, [onMessage]);
 
+  // 回报阅读位置（仅标量）
   useEffect(() => {
-    onViewChange({ slide });
-  }, [onViewChange, slide]);
+    onViewChange({ fit: fitChoice, slide, thumbsCollapsed });
+  }, [fitChoice, onViewChange, slide, thumbsCollapsed]);
 
   const goTo = useCallback(
     (index: number) => {
-      const frame = iframeRef.current;
-      if (!frame?.contentWindow || state.kind !== "ready") {
+      if (state.kind !== "ready") {
         return;
       }
       const target = Math.min(
         Math.max(0, index),
         Math.max(state.slides - 1, 0)
       );
-      frame.contentWindow.postMessage(
-        { index: target, type: "goto" } satisfies RendererHostMessage,
-        "*"
-      );
+      post({ index: target, type: "goto" });
     },
-    [state]
+    [post, state]
   );
 
+  const goPrev = useCallback(() => goTo(slide - 1), [goTo, slide]);
+  const goNext = useCallback(() => goTo(slide + 1), [goTo, slide]);
   // 初始位置：ready 后跳到上次离开的页
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在 ready 时执行一次
   useEffect(() => {
     if (state.kind === "ready" && slide > 0 && slide < state.slides) {
-      goTo(slide);
+      post({ index: slide, type: "goto" });
     }
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 只在 ready 时执行一次
   }, [state.kind]);
+
+  const togglePresent = useCallback(() => {
+    const frame = iframeRef.current;
+    const next = !presenting;
+    // 演示模式优先用 iframe 自身的全屏（浏览器原生 Esc 退出）
+    if (next && frame?.requestFullscreen) {
+      frame
+        .requestFullscreen()
+        .catch(() => post({ on: true, type: "present" }));
+    } else if (!next && document.fullscreenElement) {
+      document
+        .exitFullscreen()
+        .catch(() => post({ on: false, type: "present" }));
+    } else {
+      post({ on: next, type: "present" });
+    }
+  }, [post, presenting]);
+
+  // 全屏状态变化（Esc）同步回渲染器
+  useEffect(() => {
+    const onChange = () => {
+      const isFullscreen = document.fullscreenElement === iframeRef.current;
+      post({ on: isFullscreen, type: "present" });
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, [post]);
+
+  const toggleThumbs = useCallback(() => {
+    post({ collapsed: !thumbsCollapsed, type: "setThumbs" });
+  }, [post, thumbsCollapsed]);
+
+  const selectFit = useCallback(
+    (choice: FitChoice) => {
+      setFitChoice(choice);
+      const fit: FitMode =
+        choice === "fit" || choice === "actual" ? choice : Number(choice);
+      post({ fit, type: "fit" });
+    },
+    [post]
+  );
+
+  const onFitChange = useCallback(
+    (event: React.ChangeEvent<HTMLSelectElement>) =>
+      selectFit(event.target.value as FitChoice),
+    [selectFit]
+  );
 
   if (content.kind !== "bytes") {
     return null;
@@ -179,23 +272,55 @@ export default function PptxViewer({
         }
       >
         <ViewerIconButton
+          active={thumbsCollapsed}
+          label={thumbsCollapsed ? t("showThumbnails") : t("hideThumbnails")}
+          onClick={toggleThumbs}
+        >
+          <Columns2 className="size-4" />
+        </ViewerIconButton>
+        <ViewerIconButton
           disabled={state.kind !== "ready" || slide <= 0}
           label={t("prev")}
-          onClick={() => goTo(slide - 1)}
+          onClick={goPrev}
         >
           <ChevronLeft className="size-4" />
         </ViewerIconButton>
         <ViewerIconButton
           disabled={state.kind !== "ready" || slide >= total - 1}
           label={t("next")}
-          onClick={() => goTo(slide + 1)}
+          onClick={goNext}
         >
           <ChevronRight className="size-4" />
+        </ViewerIconButton>
+        <select
+          aria-label={t("fitToWindow")}
+          className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+          onChange={onFitChange}
+          value={fitChoice}
+        >
+          <option value="fit">{t("fitToWindow")}</option>
+          <option value="actual">{t("actualSize")}</option>
+          <option value="0.5">50%</option>
+          <option value="0.75">75%</option>
+          <option value="1">100%</option>
+          <option value="1.25">125%</option>
+          <option value="1.5">150%</option>
+        </select>
+        <ViewerIconButton
+          active={presenting}
+          label={presenting ? t("exitPresentation") : t("present")}
+          onClick={togglePresent}
+        >
+          {presenting ? (
+            <Minimize className="size-4" />
+          ) : (
+            <Play className="size-4" />
+          )}
         </ViewerIconButton>
       </ViewerToolbar>
       <div className="relative flex-1 overflow-hidden bg-muted/40">
         <iframe
-          allow="fullscreen 'none'"
+          allow="fullscreen"
           className="absolute inset-0 size-full border-0"
           data-testid="artifact-viewer-pptx-frame"
           ref={iframeRef}
@@ -206,12 +331,15 @@ export default function PptxViewer({
         />
         {state.kind === "loading" ? (
           <div className="absolute inset-0 flex items-center justify-center bg-background/80">
-            <ViewerState kind="loading">{t("loading")}</ViewerState>
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span className="size-3 animate-spin rounded-full border-2 border-muted-foreground/40 border-t-foreground" />
+              {t("loading")}
+            </div>
           </div>
         ) : null}
         {state.kind === "error" ? (
           <div className="absolute inset-0 flex items-center justify-center bg-background">
-            <ViewerState kind="error">{t("parseFailed")}</ViewerState>
+            <div className="text-sm text-destructive">{t("parseFailed")}</div>
           </div>
         ) : null}
       </div>
@@ -219,7 +347,3 @@ export default function PptxViewer({
     </div>
   );
 }
-
-type RendererHostMessage =
-  | { bytes: ArrayBuffer; height: number; type: "load"; width: number }
-  | { index: number; type: "goto" };

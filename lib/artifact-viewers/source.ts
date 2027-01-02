@@ -103,32 +103,31 @@ function basePath() {
   return process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 }
 
+const previewPath: Record<FileRef["kind"], (id: string) => string> = {
+  document: (id) => `/api/document?id=${encodeURIComponent(id)}`,
+  file: (id) => `/api/files/${encodeURIComponent(id)}`,
+  library: (id) => `/api/library/${encodeURIComponent(id)}`,
+};
+
 /** 预览读取地址（同源、带 cookie） */
 export function previewReadUrl(ref: FileRef) {
-  switch (ref.kind) {
-    case "file":
-      return `${basePath()}/api/files/${encodeURIComponent(ref.id)}`;
-    case "library":
-      return `${basePath()}/api/library/${encodeURIComponent(ref.id)}`;
-    case "document":
-      return `${basePath()}/api/document?id=${encodeURIComponent(ref.id)}`;
-  }
+  return `${basePath()}${previewPath[ref.kind](ref.id)}`;
 }
+
+const downloadPath: Record<
+  FileRef["kind"],
+  (id: string, fallback?: string) => string
+> = {
+  // 历史文档：有文档库条目时用 library 下载，否则走兼容 GET
+  document: (id, fallback) =>
+    fallback ?? `/api/document?id=${encodeURIComponent(id)}`,
+  file: (id) => `/api/files/${encodeURIComponent(id)}?download=1`,
+  library: (id) => `/api/library/${encodeURIComponent(id)}`,
+};
 
 /** 下载地址（浏览器直接导航；由原路由重新鉴权） */
 export function downloadUrlFor(ref: FileRef, fallback?: string) {
-  switch (ref.kind) {
-    case "file":
-      return `${basePath()}/api/files/${encodeURIComponent(ref.id)}?download=1`;
-    case "library":
-      return `${basePath()}/api/library/${encodeURIComponent(ref.id)}`;
-    case "document":
-      // 历史文档：有文档库条目时用 library 下载，否则走兼容 GET
-      return (
-        fallback ??
-        `${basePath()}/api/document?id=${encodeURIComponent(ref.id)}`
-      );
-  }
+  return `${basePath()}${downloadPath[ref.kind](ref.id, fallback)}`;
 }
 
 export function triggerDownload(
@@ -143,19 +142,25 @@ export function triggerDownload(
   anchor.click();
 }
 
+export type FileReadErrorCode =
+  | "aborted"
+  | "forbidden"
+  | "http"
+  | "invalid-ref"
+  | "too-large"
+  | "unauthorized";
+
 export class FileReadError extends Error {
+  readonly code: FileReadErrorCode;
+
   constructor(
-    public readonly code:
-      | "aborted"
-      | "forbidden"
-      | "http"
-      | "invalid-ref"
-      | "too-large"
-      | "unauthorized",
-    message?: string
+    code: FileReadErrorCode,
+    message?: string,
+    options?: ErrorOptions
   ) {
-    super(message ?? code);
+    super(message ?? code, options);
     this.name = "FileReadError";
+    this.code = code;
   }
 }
 
@@ -192,13 +197,17 @@ export async function readViewerContent(
     });
   } catch (error) {
     if (options.signal.aborted) {
-      throw new FileReadError("aborted");
+      // biome-ignore lint/style/useErrorCause: cause 已作为第三参数传入 Error 子类，biome 只识别直接 new Error 形式
+      throw new FileReadError("aborted", undefined, { cause: error });
     }
-    throw error;
+    // biome-ignore lint/style/useErrorCause: 同上
+    throw new FileReadError("http", undefined, { cause: error });
   }
 
   if (response.status === 401) {
-    throw new FileReadError("unauthorized");
+    throw new FileReadError("unauthorized", undefined, {
+      cause: new Error(`HTTP ${response.status}`),
+    });
   }
   if (response.status === 403 || response.status === 404) {
     throw new FileReadError("forbidden");
@@ -209,7 +218,7 @@ export async function readViewerContent(
 
   const declared = Number(response.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > limit) {
-    void response.body?.cancel();
+    response.body?.cancel().catch(() => undefined);
     throw new FileReadError("too-large");
   }
 
@@ -228,6 +237,7 @@ export async function readViewerContent(
   const chunks: Uint8Array[] = [];
   let received = 0;
   for (;;) {
+    // biome-ignore lint/performance/noAwaitInLoops: 流式读取必须按序消费
     const { done, value } = await reader.read();
     if (done) {
       break;

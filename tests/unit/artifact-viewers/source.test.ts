@@ -95,7 +95,7 @@ test("bytes are counted while streaming even without Content-Length", async () =
 });
 
 test("401 and 403/404 map to distinct, non-retryable errors; host cap is never exceeded", async () => {
-  const signal = new AbortController().signal;
+  const { signal } = new AbortController();
   const unauthorized = await readViewerContent(
     { id: "x", kind: "file" },
     {

@@ -72,8 +72,8 @@ function Harness() {
       </nav>
       <output data-testid="state">
         {JSON.stringify({
-          active: state.activeKey,
-          tabs: state.tabs.map((tab) => tab.key),
+          active: state.current?.key ?? null,
+          saved: Object.keys(state.views),
         })}
       </output>
       <div className="openai-chat flex h-dvh w-full">

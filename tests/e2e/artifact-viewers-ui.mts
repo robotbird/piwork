@@ -17,6 +17,8 @@ const fixtureDir = join(process.cwd(), "tests/fixtures/artifact-viewers");
 const contentTypes: Record<string, string> = {
   "budget.xlsx":
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "deck.pptx":
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   "hello.pdf": "application/pdf",
   "notes.txt": "text/plain",
   "page.html": "text/html",
@@ -29,9 +31,8 @@ for (const name of Object.keys(contentTypes)) {
   // biome-ignore lint/performance/noAwaitInLoops: 夹具按顺序读取
   fixtureBytes.set(name, await readFile(join(fixtureDir, name)));
 }
-// pptx：最小合法 zip（store-only）——本用例只验证隔离 iframe 的启动与消息
-// 协议；渲染保真度由人工验收真实文件。
-fixtureBytes.set("deck.pptx", await makeMinimalPptx());
+// pptx：3 页真实结构夹具（tests/fixtures/artifact-viewers/make-pptx.mts 生成）
+fixtureBytes.set("deck.pptx", await readFile(join(fixtureDir, "deck.pptx")));
 
 const directory = await mkdtemp(join(tmpdir(), "piwork-artifact-viewers-"));
 const requests: { source: "page" | "server"; url: string }[] = [];
@@ -253,7 +254,6 @@ try {
     undefined,
     { timeout: 30_000 }
   );
-  await expect(page.getByRole("tab", { name: /hello\.pdf/ })).toBeVisible();
   assert.equal(external().length, 0, "PDF 查看不得访问外部资源");
 
   // ---- XLSX：多工作表页签 + 网格单元格 ----
@@ -343,27 +343,31 @@ try {
   );
   assert.equal(external().length, 0, "Word 查看不得访问外部资源");
 
-  // ---- 多标签：5 个 Tab；切回 PDF 激活同一标签并重新读取 ----
-  await expect(page.getByRole("tab")).toHaveCount(6);
+  // ---- 单文件模式（参考 ChatGPT）：没有 Tab 栏；打开新文件替换当前；切回恢复位置 ----
+  assert.equal(await page.getByRole("tab").count(), 0, "单文件模式不应有 Tab");
+  assert.equal(
+    (await page.getByTestId("artifact-panel-filename").textContent())?.trim(),
+    "release-notes.docx",
+    "顶栏显示最后一个打开的文件"
+  );
   const pdfReadsBefore = requests.filter((r) =>
     r.url.endsWith("/api/files/hello.pdf")
   ).length;
-  await page.getByRole("tab", { name: /hello\.pdf/ }).click();
+  await page.getByTestId("open-hello.pdf").click();
   await expect(page.getByTestId("artifact-viewer-pdf")).toBeVisible({
     timeout: 20_000,
   });
-  const state = JSON.parse(
-    (await page.getByTestId("state").textContent()) ?? "{}"
+  assert.equal(
+    (await page.getByTestId("artifact-panel-filename").textContent())?.trim(),
+    "hello.pdf"
   );
-  assert.equal(state.active, "file:hello.pdf");
-  assert.equal(state.tabs.length, 6);
   assert.ok(
     requests.filter((r) => r.url.endsWith("/api/files/hello.pdf")).length >
       pdfReadsBefore,
-    "切回标签应重新鉴权读取（不缓存正文）"
+    "切回文件应重新鉴权读取（不缓存正文）"
   );
 
-  // ---- PPTX：隔离 iframe 启动，sandbox 仅 allow-scripts，渲染器就绪并回传 ----
+  // ---- PPTX：隔离 iframe + 缩略图栏 + 当前页高亮 + 翻页（真实 3 页夹具）----
   await page.getByTestId("open-deck.pptx").click();
   const pptxPanel = page.getByTestId("artifact-viewer-pptx");
   await expect(pptxPanel).toBeVisible({ timeout: 20_000 });
@@ -375,35 +379,57 @@ try {
     "src",
     /\/artifact-viewers\/pptx\/index\.html$/
   );
-  // 最小包缺少母版等结构：渲染器会解析失败并经 postMessage 回传 error，
-  // 宿主显示失败态 + 重试/下载。这证明 iframe 启动、CSP 放行本地脚本、
-  // 消息协议三方打通；渲染保真度由人工验收真实文件。
-  await expect(page.getByRole("alert")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
-  assert.ok(
-    requests.some((r) => r.url.endsWith("/artifact-viewers/pptx/renderer.js")),
-    "渲染器脚本应从本地加载"
+  // 页码 "Page 1 of 3" 由渲染器 ready 消息回传
+  await expect(pptxPanel.getByText("Page 1 of 3")).toBeVisible({
+    timeout: 30_000,
+  });
+  const pptxFrame = pptxPanel.frameLocator("iframe");
+  await expect(pptxFrame.locator(".thumb")).toHaveCount(3, { timeout: 30_000 });
+  await expect(pptxFrame.locator(".thumb.active .num")).toHaveText("1");
+  await expect(pptxFrame.locator(".thumb.active")).toHaveAttribute(
+    "aria-selected",
+    "true"
   );
+  // 当前页大图已渲染第 1 页标题
+  await expect(pptxFrame.locator("#stage")).toContainText("Slide 1: Overview", {
+    timeout: 30_000,
+  });
+  // 点击第 2 个缩略图翻页：高亮与页码同步，大图切换
+  await pptxFrame.locator(".thumb").nth(1).click();
+  await expect(pptxFrame.locator(".thumb.active .num")).toHaveText("2");
+  await expect(pptxPanel.getByText("Page 2 of 3")).toBeVisible();
+  await expect(pptxFrame.locator("#stage")).toContainText(
+    "Slide 2: Architecture"
+  );
+  // 键盘翻页（iframe 内处理）
+  await page.keyboard.press("ArrowRight");
+  await expect(pptxPanel.getByText("Page 3 of 3")).toBeVisible();
+  await expect(pptxFrame.locator("#stage")).toContainText("Slide 3: Roadmap");
+  // 缩略图栏折叠
+  await pptxPanel.getByRole("button", { name: "Hide thumbnails" }).click();
+  await expect(pptxFrame.locator("#app")).toHaveClass(/thumbs-collapsed/, {
+    timeout: 10_000,
+  });
+  await pptxPanel.getByRole("button", { name: "Show thumbnails" }).click();
+  await expect(pptxFrame.locator("#app")).not.toHaveClass(/thumbs-collapsed/, {
+    timeout: 10_000,
+  });
+  // 适应窗口：切换到 100%
+  await pptxPanel
+    .getByRole("combobox", { name: "Fit to window" })
+    .selectOption("1");
+  await expect
+    .poll(() =>
+      pptxFrame
+        .locator("#stage")
+        .evaluate((el) => (el as HTMLElement).style.transform)
+    )
+    .toBe("scale(1)");
   assert.equal(external().length, 0, "PPTX 渲染器不得访问外部资源");
 
   // ---- 关闭全部：面板收起，无残留 iframe，无未捕获异常 ----
-  for (const name of [
-    "hello.pdf",
-    "budget.xlsx",
-    "pixel.png",
-    "notes.txt",
-    "release-notes.docx",
-    "page.html",
-    "deck.pptx",
-  ]) {
-    const tab = page.getByRole("tab", {
-      name: new RegExp(name.replace(".", "\\.")),
-    });
-    // biome-ignore lint/performance/noAwaitInLoops: 逐个关闭以验证每次关闭后的状态
-    if ((await tab.count()) > 0) {
-      await tab.locator("button").click({ force: true });
-    }
-  }
+  // 收起面板：无残留 iframe
+  await page.getByRole("button", { name: "Collapse preview panel" }).click();
   await expect(page.getByTestId("artifact-panel-empty")).toBeVisible();
   assert.equal(
     await page.locator("iframe").count(),
@@ -412,31 +438,10 @@ try {
   );
   assert.deepEqual(pageErrors, [], "页面不应有未捕获异常");
   console.log(
-    `PASS: pdf/xlsx/image/text/html/docx 渲染、html 静态隔离、pptx 隔离 iframe 协议、多标签与关闭清理（${requests.length} 次请求，0 次外链）`
+    `PASS: pdf/xlsx/image/text/html/docx 渲染、html 静态隔离、pptx 缩略图栏/翻页/折叠/适应窗口、单文件模式与收起清理（${requests.length} 次请求，0 次外链）`
   );
 } finally {
   await browser?.close();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await rm(directory, { force: true, recursive: true });
-}
-
-/** 最小 store-only zip：足够让 pptx-preview 走到解析并经 postMessage 回传 */
-async function makeMinimalPptx() {
-  const { zipSync, strToU8 } = await import("fflate");
-  return Buffer.from(
-    zipSync(
-      {
-        "_rels/.rels": strToU8(
-          '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/></Relationships>'
-        ),
-        "[Content_Types].xml": strToU8(
-          '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>'
-        ),
-        "ppt/presentation.xml": strToU8(
-          '<?xml version="1.0"?><p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:sldIdLst/><p:sldSz cx="12192000" cy="6858000"/></p:presentation>'
-        ),
-      },
-      { level: 0 }
-    )
-  );
 }

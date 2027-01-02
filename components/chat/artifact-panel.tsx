@@ -43,11 +43,11 @@ import { cn } from "@/lib/utils";
 
 export function ArtifactPanel({ isMobile }: { isMobile: boolean }) {
   const api = useArtifactPanel();
-  const { activeTab, state } = api;
+  const { current, state } = api;
   const t = useTranslations("artifact");
-  const visible = Boolean(activeTab) && !state.collapsed;
+  const visible = current !== null && !state.collapsed;
 
-  if (!visible) {
+  if (!current || !visible) {
     return isMobile ? null : (
       <div className="h-dvh w-full" data-testid="artifact-panel-empty" />
     );
@@ -62,188 +62,49 @@ export function ArtifactPanel({ isMobile }: { isMobile: boolean }) {
       )}
       data-testid="artifact-panel"
     >
-      <div className="flex shrink-0 items-center gap-1 border-b border-border/50 px-2 py-1">
-        <ArtifactTabList api={api} />
-        {activeTab ? <DownloadButton tab={activeTab} /> : null}
-        <Button
-          aria-label={t("collapse")}
-          className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
-          onClick={api.collapse}
-          size="icon-sm"
-          title={t("collapse")}
-          type="button"
-          variant="ghost"
+      {/* 单文件模式：顶栏 = 文件 + 查看器名 + 大小 | 下载 · 收起（参考 ChatGPT） */}
+      <div className="flex shrink-0 items-center gap-2 border-b border-border/50 px-3 py-1.5">
+        <FileTypeIcon
+          className="size-3.5 shrink-0"
+          contentType={current.contentType}
+          filename={current.filename}
+        />
+        <span
+          className="min-w-0 truncate text-sm font-medium text-foreground"
+          data-testid="artifact-panel-filename"
+          title={current.filename}
         >
-          <CrossIcon />
-        </Button>
+          {current.filename}
+        </span>
+        {current.viewerId ? (
+          <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+            {t(`viewers.${current.viewerId}` as "viewers.pdf")}
+          </span>
+        ) : null}
+        {current.size === undefined ? null : (
+          <span className="hidden shrink-0 text-xs tabular-nums text-muted-foreground sm:inline">
+            {formatBytes(current.size)}
+          </span>
+        )}
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <DownloadButton tab={current} />
+          <Button
+            aria-label={t("collapse")}
+            className="size-7 text-muted-foreground hover:text-foreground"
+            onClick={api.collapse}
+            size="icon-sm"
+            title={t("collapse")}
+            type="button"
+            variant="ghost"
+          >
+            <CrossIcon />
+          </Button>
+        </div>
       </div>
-      {activeTab ? <ArtifactTitleRow tab={activeTab} /> : null}
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        <ArtifactViewerSlot api={api} tab={activeTab} />
+        <ArtifactViewerSlot api={api} tab={current} />
       </div>
     </section>
-  );
-}
-
-function ArtifactTitleRow({ tab }: { tab: ArtifactTab }) {
-  const t = useTranslations("artifact");
-  return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-border/50 px-3 py-1.5 text-xs text-muted-foreground">
-      <FileTypeIcon
-        className="size-3.5"
-        contentType={tab.contentType}
-        filename={tab.filename}
-      />
-      <span
-        className="truncate font-medium text-foreground"
-        title={tab.filename}
-      >
-        {tab.filename}
-      </span>
-      {tab.viewerId ? (
-        <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-          {t(`viewers.${tab.viewerId}` as "viewers.pdf")}
-        </span>
-      ) : null}
-      {tab.size === undefined ? null : (
-        <span className="shrink-0 tabular-nums">{formatBytes(tab.size)}</span>
-      )}
-    </div>
-  );
-}
-
-function ArtifactTabList({ api }: { api: ArtifactPanelApi }) {
-  const t = useTranslations("artifact");
-  const { state } = api;
-  const keys = state.tabs.map((tab) => tab.key);
-
-  const onKeyDown = useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>) => {
-      const index = state.activeKey ? keys.indexOf(state.activeKey) : -1;
-      if (keys.length === 0) {
-        return;
-      }
-      let nextIndex = index;
-      switch (event.key) {
-        case "ArrowRight":
-          nextIndex = (index + 1) % keys.length;
-          break;
-        case "ArrowLeft":
-          nextIndex = (index - 1 + keys.length) % keys.length;
-          break;
-        case "Home":
-          nextIndex = 0;
-          break;
-        case "End":
-          nextIndex = keys.length - 1;
-          break;
-        case "Delete":
-        case "Backspace":
-          if (state.activeKey) {
-            api.closeTab(state.activeKey);
-          }
-          return;
-        default:
-          return;
-      }
-      event.preventDefault();
-      api.select(keys[nextIndex]);
-      requestAnimationFrame(() => {
-        const target = event.currentTarget.querySelector<HTMLElement>(
-          `[data-tab-key="${CSS.escape(keys[nextIndex])}"]`
-        );
-        target?.focus();
-      });
-    },
-    [api, keys, state.activeKey]
-  );
-
-  return (
-    <div
-      aria-label={t("tabsLabel")}
-      className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
-      data-slot="artifact-tabs"
-      onKeyDown={onKeyDown}
-      role="tablist"
-    >
-      {state.tabs.map((tab) => (
-        <ArtifactTabButton api={api} key={tab.key} tab={tab} />
-      ))}
-    </div>
-  );
-}
-
-function ArtifactTabButton({
-  api,
-  tab,
-}: {
-  api: ArtifactPanelApi;
-  tab: ArtifactTab;
-}) {
-  const t = useTranslations("artifact");
-  const active = api.state.activeKey === tab.key;
-  const select = useCallback(() => api.select(tab.key), [api, tab.key]);
-  const close = useCallback(
-    (event: React.MouseEvent) => {
-      event.stopPropagation();
-      api.closeTab(tab.key);
-    },
-    [api, tab.key]
-  );
-  const onKeyDown = useCallback(
-    (event: React.KeyboardEvent) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        api.select(tab.key);
-      }
-    },
-    [api, tab.key]
-  );
-  const scrollIntoView = useCallback(
-    (element: HTMLDivElement | null) => {
-      if (active) {
-        element?.scrollIntoView({ block: "nearest", inline: "nearest" });
-      }
-    },
-    [active]
-  );
-  return (
-    <div
-      aria-controls={`artifact-panel-${CSS.escape(tab.key)}`}
-      aria-selected={active}
-      className={cn(
-        "group/tab flex h-7 max-w-44 items-center gap-1.5 rounded-md px-2 text-xs transition-colors",
-        active
-          ? "bg-background text-foreground"
-          : "text-muted-foreground hover:bg-muted hover:text-foreground"
-      )}
-      data-tab-key={tab.key}
-      id={`artifact-tab-${CSS.escape(tab.key)}`}
-      onClick={select}
-      onKeyDown={onKeyDown}
-      ref={scrollIntoView}
-      role="tab"
-      tabIndex={active ? 0 : -1}
-      title={tab.filename}
-    >
-      <FileTypeIcon
-        className="size-3.5 shrink-0"
-        contentType={tab.contentType}
-        filename={tab.filename}
-      />
-      <span className="truncate">{tab.filename}</span>
-      <button
-        aria-label={t("closeTab", { name: tab.filename })}
-        className={cn(
-          "flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground/70 hover:bg-muted hover:text-foreground",
-          !active && "opacity-0 group-hover/tab:opacity-100"
-        )}
-        onClick={close}
-        type="button"
-      >
-        <CrossIcon size={10} />
-      </button>
-    </div>
   );
 }
 
@@ -395,7 +256,7 @@ function ArtifactViewerSlot({
     controllerRef.current = controller;
     requestSeq.current += 1;
     const requestId = requestSeq.current;
-    dispatch({ key, requestId, type: "loadStart" });
+    dispatch({ requestId, type: "loadStart" });
     setState({ kind: "loading", token: retryToken });
     let cancelled = false;
 
@@ -410,16 +271,15 @@ function ArtifactViewerSlot({
       }
       if (resolution.kind !== "viewer") {
         dispatch({
-          key,
           type: "resolved",
           unsupported:
             resolution.kind === "unsupported" ? resolution.reason : "no-viewer",
           viewerId: undefined,
         });
-        dispatch({ key, requestId, status: "loaded", type: "loadEnd" });
+        dispatch({ requestId, status: "loaded", type: "loadEnd" });
         return;
       }
-      dispatch({ key, type: "resolved", viewerId: resolution.manifest.id });
+      dispatch({ type: "resolved", viewerId: resolution.manifest.id });
       try {
         // 懒加载实现（不可取消；完成后核对身份）
         const module = await resolution.manifest.load();
@@ -446,13 +306,13 @@ function ArtifactViewerSlot({
           ),
           kind: "ready",
         });
-        dispatch({ key, requestId, status: "loaded", type: "loadEnd" });
+        dispatch({ requestId, status: "loaded", type: "loadEnd" });
       } catch (error) {
         if (cancelled || controller.signal.aborted) {
           return;
         }
         const code = error instanceof FileReadError ? error.code : "failed";
-        dispatch({ code, key, requestId, status: "error", type: "loadEnd" });
+        dispatch({ code, requestId, status: "error", type: "loadEnd" });
         setState({
           code,
           kind: "failed",
@@ -484,7 +344,7 @@ function ArtifactViewerSlot({
   const handleViewChange = useCallback(
     (view: ViewerViewState) => {
       if (key) {
-        setView(key, sanitizeView(view));
+        setView(sanitizeView(view));
       }
     },
     [key, setView]
