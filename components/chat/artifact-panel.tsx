@@ -101,7 +101,9 @@ export function ArtifactPanel({ isMobile }: { isMobile: boolean }) {
           </Button>
         </div>
       </div>
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      {/* 查看器根节点按 h-full 填满：父级必须是确定高度的块级容器，
+          flex-col 子项的 min-height:auto 会被内容撑开，导致 iframe 只占内容高 */}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
         <ArtifactViewerSlot api={api} tab={current} />
       </div>
     </section>

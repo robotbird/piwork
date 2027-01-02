@@ -52,7 +52,7 @@ root.innerHTML = `
     </aside>
     <button id="thumbs-toggle" type="button" aria-label="toggle thumbnails"></button>
     <main id="stage-wrap">
-      <div id="stage"></div>
+      <div id="stage-box"><div id="stage"></div></div>
     </main>
   </div>
 `;
@@ -68,6 +68,7 @@ const thumbs = $("thumbs");
 const thumbList = $("thumb-list");
 const thumbsToggle = $("thumbs-toggle");
 const stageWrap = $("stage-wrap");
+const stageBox = $("stage-box");
 const stage = $("stage");
 
 // 样式随脚本注入（CSP 允许内联 style）
@@ -75,6 +76,7 @@ const style = document.createElement("style");
 style.textContent = `
   :root { color-scheme: light; }
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font: 12px/1.4 system-ui, sans-serif; }
+  #root { height: 100%; width: 100%; }
   #app { display: flex; height: 100%; width: 100%; }
   #thumbs { flex: 0 0 auto; width: 168px; overflow: hidden auto; padding: 8px 0 8px 8px; transition: width .2s ease, padding .2s ease; background: rgba(127,127,127,.08); }
   #app.thumbs-collapsed #thumbs { width: 0; padding: 0; }
@@ -92,9 +94,17 @@ style.textContent = `
   #app:not(.thumbs-collapsed) #thumbs-toggle { left: 150px; }
   #stage-wrap { position: relative; flex: 1 1 auto; min-width: 0; overflow: auto; display: grid; place-items: center; }
   #stage-wrap.fit { overflow: hidden; }
-  #stage { position: relative; flex: 0 0 auto; transform-origin: center center; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+  /* stage-box 承担缩放后的真实占位（让 grid 居中按可见尺寸计算）；
+     stage 保持逻辑尺寸、以左上角为原点缩放，内容不会被推出容器 */
+  #stage-box { position: relative; flex: 0 0 auto; overflow: visible; }
+  #stage { position: absolute; left: 0; top: 0; transform-origin: left top; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
   #stage .pptx-preview-wrapper { background: #fff !important; margin: 0 !important; }
   #stage .pptx-preview-slide-wrapper { margin: 0 !important; }
+  /* 库自带的翻页按钮与页码：宿主工具栏 + 缩略图栏承担，且会在每次翻页后重建，
+     用 CSS 隐藏而不是依赖移除时机 */
+  #stage .pptx-preview-wrapper-next,
+  #stage .pptx-preview-wrapper-pre,
+  #stage .pptx-preview-wrapper-pagination { display: none !important; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   #app.presenting #thumbs, #app.presenting #thumbs-toggle { display: none; }
   #app.presenting #stage-wrap { background: #000; }
@@ -221,10 +231,15 @@ function applyFit() {
   if (!previewer) {
     return;
   }
+  // 样式刚注入 / 布局未完成时读到 0：跳过，等 ResizeObserver 或下一帧再算
+  if (stageWrap.clientWidth <= 0 || stageWrap.clientHeight <= 0) {
+    return;
+  }
   const pad = presenting ? 0 : 32;
   const availW = stageWrap.clientWidth - pad;
   const availH = stageWrap.clientHeight - pad;
-  const fitScale = Math.min(availW / logical.width, availH / logical.height, 1);
+  // 允许最多放大到 2 倍：大屏下填满窗口（1280 逻辑宽在 1800+ 面板里否则只占 2/3）
+  const fitScale = Math.min(availW / logical.width, availH / logical.height, 2);
   const scale = presenting
     ? Math.max(fitScale, 0.01)
     : fitMode === "fit"
@@ -235,6 +250,10 @@ function applyFit() {
   stage.style.width = `${logical.width}px`;
   stage.style.height = `${logical.height}px`;
   stage.style.transform = `scale(${scale})`;
+  // 布局占位 = 缩放后的可见尺寸（向下取整，避免舍入后溢出触发滚动条）：
+  // 居中与滚动都按它计算，幻灯片不会再被推到角落
+  stageBox.style.width = `${Math.floor(logical.width * scale)}px`;
+  stageBox.style.height = `${Math.floor(logical.height * scale)}px`;
   stageWrap.classList.toggle("fit", presenting || fitMode === "fit");
 }
 
@@ -315,6 +334,11 @@ window.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("resize", applyFit);
+// 缩略图栏折叠/展开有 0.2s 过渡，clientWidth 在过渡中是中间态：
+// 用 ResizeObserver 等布局稳定后重新适配，避免按旧宽度算出溢出的占位
+const fitObserver = new ResizeObserver(() => applyFit());
+fitObserver.observe(stageWrap);
+fitObserver.observe(app);
 
 // ---------- 宿主消息 ----------
 window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
@@ -361,6 +385,8 @@ window.addEventListener("message", (event: MessageEvent<HostMessage>) => {
         current = 0;
         buildThumbs();
         applyFit();
+        // 样式注入后首帧布局尚未稳定：再等两帧以 ResizeObserver 之前的稳定尺寸重算
+        requestAnimationFrame(() => requestAnimationFrame(applyFit));
         if (slideCount > 0) {
           previewer.renderSingleSlide(0);
         }

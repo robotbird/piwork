@@ -384,6 +384,7 @@ try {
     timeout: 30_000,
   });
   const pptxFrame = pptxPanel.frameLocator("iframe");
+
   await expect(pptxFrame.locator(".thumb")).toHaveCount(3, { timeout: 30_000 });
   await expect(pptxFrame.locator(".thumb.active .num")).toHaveText("1");
   await expect(pptxFrame.locator(".thumb.active")).toHaveAttribute(
@@ -425,6 +426,81 @@ try {
         .evaluate((el) => (el as HTMLElement).style.transform)
     )
     .toBe("scale(1)");
+  // 几何：幻灯片可见矩形必须在容器内居中、四边不溢出（曾因 transform 不改变布局占位
+  // 而被推到右下角）。对 fit / actual / 100% 三种模式分别断言。
+  const geometry = async () =>
+    pptxFrame.locator("#stage").evaluate((el) => {
+      const s = el.getBoundingClientRect();
+      const w = (
+        el.closest("#stage-wrap") as HTMLElement
+      ).getBoundingClientRect();
+      return {
+        bottom: w.bottom - s.bottom,
+        left: s.left - w.left,
+        right: w.right - s.right,
+        top: s.top - w.top,
+      };
+    });
+  const assertCentered = (g: Awaited<ReturnType<typeof geometry>>, tol = 2) => {
+    assert.ok(
+      Math.abs(g.left - g.right) <= tol,
+      `左右留白应相等: ${JSON.stringify(g)}`
+    );
+    assert.ok(
+      Math.abs(g.top - g.bottom) <= tol,
+      `上下留白应相等: ${JSON.stringify(g)}`
+    );
+    assert.ok(
+      g.left >= -1 && g.top >= -1,
+      `幻灯片不得溢出容器: ${JSON.stringify(g)}`
+    );
+  };
+  // 当前是 100%（actual-like）；切回 fit 再测一次
+  await pptxPanel
+    .getByRole("combobox", { name: "Fit to window" })
+    .selectOption("fit");
+  // 等缩略图栏过渡结束 + ResizeObserver 重新适配
+  await expect
+    .poll(async () => {
+      const g = await geometry();
+      return Math.abs(g.left - g.right) <= 1 && Math.abs(g.top - g.bottom) <= 1;
+    })
+    .toBe(true);
+  assertCentered(await geometry(), 1);
+  // 高度链：iframe 内 #app/#stage-wrap 必须占满 iframe 高度。曾因 #app 的
+  // display:flex/height 规则丢失而塌缩到内容高，幻灯片被推到角落。
+  const chain = await pptxFrame.locator("#stage-wrap").evaluate((el) => ({
+    app: Math.round(
+      (el.parentElement as HTMLElement).getBoundingClientRect().height
+    ),
+    wrap: Math.round(el.getBoundingClientRect().height),
+  }));
+  const iframeHeight = await pptxPanel
+    .locator("iframe")
+    .evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  assert.ok(
+    Math.abs(chain.app - iframeHeight) <= 1,
+    `#app 应占满 iframe 高: ${chain.app} vs ${iframeHeight}`
+  );
+  assert.ok(
+    Math.abs(chain.wrap - iframeHeight) <= 1,
+    `#stage-wrap 应占满 iframe 高: ${chain.wrap} vs ${iframeHeight}`
+  );
+  // fit 模式下幻灯片应撑满（留白仅为 32px 的 pad，不再是缩到 1/3）
+  const { size } = await pptxFrame.locator("#stage").evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { size: [Math.round(r.width), Math.round(r.height)] };
+  });
+  const wrapBox = await pptxFrame.locator("#stage-wrap").evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return [Math.round(r.width), Math.round(r.height)];
+  });
+  assert.ok(
+    size[0] >= wrapBox[0] - 40,
+    `适应窗口应撑满宽度: ${size[0]} / ${wrapBox[0]}`
+  );
+  // 库自带的翻页按钮不应可见
+  await expect(pptxFrame.locator(".pptx-preview-wrapper-next")).toBeHidden();
   assert.equal(external().length, 0, "PPTX 渲染器不得访问外部资源");
 
   // ---- 关闭全部：面板收起，无残留 iframe，无未捕获异常 ----
