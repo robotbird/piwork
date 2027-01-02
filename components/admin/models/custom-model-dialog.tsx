@@ -2,7 +2,7 @@
 
 "use client";
 
-import { EyeIcon, EyeOffIcon } from "lucide-react";
+import { EyeIcon, EyeOffIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { usePreferences } from "@/components/preferences-provider";
@@ -18,9 +18,18 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import { Switch } from "@/components/ui/switch";
-import type { CustomModelApi } from "@/lib/admin/custom-models";
+import {
+  CUSTOM_MODEL_LIMIT,
+  type CustomModelApi,
+} from "@/lib/admin/custom-models";
 import { CustomModelApiField } from "./custom-model-api-field";
+import {
+  type CustomModelEntryDraft,
+  CustomModelEntryFields,
+  customCatalogIssue,
+  emptyCustomModelEntry,
+  serializeCustomEntry,
+} from "./custom-model-entry-fields";
 
 export function CustomModelDialog({
   open,
@@ -33,16 +42,17 @@ export function CustomModelDialog({
 }) {
   const { t } = usePreferences();
   const [api, setApi] = useState<CustomModelApi>("openai-completions");
+  const [name, setName] = useState("");
   const [endpoint, setEndpoint] = useState("");
   const [apiKey, setApiKey] = useState("");
-  const [modelId, setModelId] = useState("");
+  const [entries, setEntries] = useState<CustomModelEntryDraft[]>([
+    emptyCustomModelEntry(),
+  ]);
   const [visible, setVisible] = useState(false);
-  const [vision, setVision] = useState(false);
-  const [reasoning, setReasoning] = useState(false);
-  const [toolCall, setToolCall] = useState(true);
-  const [contextWindow, setContextWindow] = useState("128000");
-  const [maxTokens, setMaxTokens] = useState("8192");
   const [busy, setBusy] = useState<"test" | "save" | null>(null);
+  const catalogIssue = customCatalogIssue(entries);
+  const disabled =
+    !!busy || !endpoint.trim() || !apiKey.trim() || catalogIssue !== null;
   async function submit(testOnly: boolean) {
     setBusy(testOnly ? "test" : "save");
     try {
@@ -50,21 +60,22 @@ export function CustomModelDialog({
         body: JSON.stringify({
           api,
           apiKey,
-          contextWindow: Number(contextWindow),
           endpoint,
-          maxTokens: Number(maxTokens),
-          modelId,
-          reasoning,
+          models: entries.map(serializeCustomEntry),
+          name: name.trim(),
           testOnly,
-          toolCall,
-          vision,
         }),
         headers: { "Content-Type": "application/json" },
         method: "POST",
       });
-      const body = await response.json();
+      const body = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        params?: Record<string, string | number>;
+      };
       if (!response.ok) {
-        toast.error(t(body.error ?? "modelPlugins.customConnectionFailed"));
+        toast.error(
+          t(body.error ?? "modelPlugins.customConnectionFailed", body.params)
+        );
         return;
       }
       toast.success(
@@ -82,8 +93,6 @@ export function CustomModelDialog({
       setBusy(null);
     }
   }
-  const disabled =
-    !!busy || !endpoint.trim() || !apiKey.trim() || !modelId.trim();
   return (
     <Dialog
       onOpenChange={(next) => {
@@ -101,135 +110,151 @@ export function CustomModelDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-6 overflow-y-auto px-6 pb-6">
-          <CustomModelApiField
-            disabled={!!busy}
-            onChange={setApi}
-            value={api}
-          />
-          <div className="grid gap-2">
-            <Label htmlFor="custom-endpoint">
-              {t("modelPlugins.customEndpoint")}
-            </Label>
-            <Input
-              id="custom-endpoint"
-              onChange={(event) => setEndpoint(event.target.value)}
-              placeholder={
-                api === "anthropic-messages"
-                  ? "https://api.example.com"
-                  : "https://api.example.com/v1"
-              }
-              value={endpoint}
+          <section className="grid gap-5">
+            <h3 className="text-sm font-medium">
+              {t("modelPlugins.customConnection")}
+            </h3>
+            <div className="grid gap-2">
+              <Label htmlFor="custom-name">
+                {t("modelPlugins.customName")}
+              </Label>
+              <Input
+                autoComplete="off"
+                id="custom-name"
+                onChange={(event) => setName(event.target.value)}
+                placeholder={t("modelPlugins.customNamePlaceholder")}
+                value={name}
+              />
+            </div>
+            <CustomModelApiField
+              disabled={!!busy}
+              onChange={setApi}
+              value={api}
             />
-            <p className="text-xs text-muted-foreground">
-              {t(
-                api === "anthropic-messages"
-                  ? "modelPlugins.customAnthropicEndpointHint"
-                  : "modelPlugins.customEndpointHint"
-              )}
-            </p>
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="custom-api-key">
-              {t("modelPlugins.customApiKey")}
-            </Label>
-            <div className="flex gap-2">
-              <div className="relative min-w-0 flex-1">
-                <Input
-                  autoComplete="off"
-                  className="pr-10"
-                  id="custom-api-key"
-                  onChange={(event) => setApiKey(event.target.value)}
-                  type={visible ? "text" : "password"}
-                  value={apiKey}
-                />
+            <div className="grid gap-2">
+              <Label htmlFor="custom-endpoint">
+                {t("modelPlugins.customEndpoint")}
+                <span className="ml-1 text-destructive">*</span>
+              </Label>
+              <Input
+                id="custom-endpoint"
+                onChange={(event) => setEndpoint(event.target.value)}
+                placeholder={
+                  api === "anthropic-messages"
+                    ? "https://api.example.com"
+                    : "https://api.example.com/v1"
+                }
+                value={endpoint}
+              />
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  api === "anthropic-messages"
+                    ? "modelPlugins.customAnthropicEndpointHint"
+                    : "modelPlugins.customEndpointHint"
+                )}
+              </p>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="custom-api-key">
+                {t("modelPlugins.customApiKey")}
+                <span className="ml-1 text-destructive">*</span>
+              </Label>
+              <div className="flex gap-2">
+                <div className="relative min-w-0 flex-1">
+                  <Input
+                    autoComplete="off"
+                    className="pr-10"
+                    id="custom-api-key"
+                    onChange={(event) => setApiKey(event.target.value)}
+                    type={visible ? "text" : "password"}
+                    value={apiKey}
+                  />
+                  <Button
+                    aria-label={t(
+                      visible
+                        ? "modelPlugins.customHideKey"
+                        : "modelPlugins.customShowKey"
+                    )}
+                    className="absolute top-0 right-0"
+                    onClick={() => setVisible(!visible)}
+                    size="icon"
+                    type="button"
+                    variant="ghost"
+                  >
+                    {visible ? (
+                      <EyeOffIcon className="size-4" />
+                    ) : (
+                      <EyeIcon className="size-4" />
+                    )}
+                  </Button>
+                </div>
                 <Button
-                  aria-label={t(
-                    visible
-                      ? "modelPlugins.customHideKey"
-                      : "modelPlugins.customShowKey"
-                  )}
-                  className="absolute top-0 right-0"
-                  onClick={() => setVisible(!visible)}
-                  size="icon"
-                  type="button"
-                  variant="ghost"
+                  disabled={disabled}
+                  onClick={() => submit(true)}
+                  variant="outline"
                 >
-                  {visible ? (
-                    <EyeOffIcon className="size-4" />
-                  ) : (
-                    <EyeIcon className="size-4" />
-                  )}
+                  {busy === "test" ? <Spinner /> : null}
+                  {t("modelPlugins.customTest")}
                 </Button>
               </div>
+              <p className="text-xs text-muted-foreground">
+                {t("modelPlugins.customTestHint")}
+              </p>
+            </div>
+          </section>
+          <section className="grid gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-sm font-medium">
+                {t("modelPlugins.customModels", { count: entries.length })}
+              </h3>
               <Button
-                disabled={disabled}
-                onClick={() => submit(true)}
+                disabled={!!busy || entries.length >= CUSTOM_MODEL_LIMIT}
+                onClick={() =>
+                  setEntries((current) => [...current, emptyCustomModelEntry()])
+                }
+                size="sm"
                 variant="outline"
               >
-                {busy === "test" ? <Spinner /> : null}
-                {t("modelPlugins.customTest")}
+                <PlusIcon />
+                {t("modelPlugins.customAddModel")}
               </Button>
             </div>
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="custom-model-id">
-              {t("modelPlugins.customModelId")}
-            </Label>
-            <Input
-              id="custom-model-id"
-              onChange={(event) => setModelId(event.target.value)}
-              placeholder={t("modelPlugins.customModelPlaceholder")}
-              value={modelId}
-            />
-          </div>
-          <fieldset className="grid gap-4">
-            <legend className="mb-3 text-sm font-medium">
-              {t("modelPlugins.customAdvanced")}
-            </legend>
-            <div className="flex flex-wrap gap-5">
-              {(
-                [
-                  { key: "tools", set: setToolCall, value: toolCall },
-                  { key: "vision", set: setVision, value: vision },
-                  { key: "reasoning", set: setReasoning, value: reasoning },
-                ] as const
-              ).map((field) => (
-                <Label className="flex items-center gap-2" key={field.key}>
-                  <Switch checked={field.value} onCheckedChange={field.set} />
-                  {t(`modelPlugins.${field.key}`)}
-                </Label>
-              ))}
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="grid gap-2">
-                <Label htmlFor="custom-context">
-                  {t("modelPlugins.customContext")}
-                </Label>
-                <Input
-                  id="custom-context"
-                  min={1}
-                  onChange={(event) => setContextWindow(event.target.value)}
-                  type="number"
-                  value={contextWindow}
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="custom-output">
-                  {t("modelPlugins.customOutput")}
-                </Label>
-                <Input
-                  id="custom-output"
-                  min={1}
-                  onChange={(event) => setMaxTokens(event.target.value)}
-                  type="number"
-                  value={maxTokens}
-                />
-              </div>
-            </div>
             <p className="text-xs text-muted-foreground">
-              {t("modelPlugins.customLimitsHint")}
+              {t("modelPlugins.customModelsHint")}
             </p>
-          </fieldset>
+            {entries.map((entry, index) => (
+              <CustomModelEntryFields
+                disabled={!!busy}
+                key={entry.key}
+                onChange={(next) =>
+                  setEntries((current) =>
+                    current.map((item, itemIndex) =>
+                      itemIndex === index ? next : item
+                    )
+                  )
+                }
+                onRemove={
+                  entries.length > 1
+                    ? () =>
+                        setEntries((current) =>
+                          current.filter((_, itemIndex) => itemIndex !== index)
+                        )
+                    : undefined
+                }
+                title={t("modelPlugins.customModelEntry", { index: index + 1 })}
+                value={entry}
+              />
+            ))}
+            {catalogIssue ? (
+              <p className="text-xs text-destructive" role="alert">
+                {t(catalogIssue.key, catalogIssue.params)}
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {t("modelPlugins.customLimitsHint")}
+              </p>
+            )}
+          </section>
         </div>
         <DialogFooter className="border-t px-6 py-4">
           <Button
@@ -241,7 +266,7 @@ export function CustomModelDialog({
           </Button>
           <Button disabled={disabled} onClick={() => submit(false)}>
             {busy === "save" ? <Spinner /> : null}
-            {t("admin.save")}
+            {t("modelPlugins.validateAndSave")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { ProviderDefinition } from "@piwork/model-provider-sdk";
 import { getTranslations } from "next-intl/server";
 import { requireAdminRole } from "@/lib/admin/access";
 import {
+  buildCustomProviderDefinition,
   CUSTOM_MODEL_PACKAGE,
-  customModelSchema,
-  effectiveCustomModelMaxTokens,
+  customProviderDisplayName,
   normalizeCustomEndpoint,
+  parseCustomProviderInput,
 } from "@/lib/admin/custom-models";
 import { createPluginInstallation } from "@/lib/db/model-plugin-queries";
 import { ChatbotError } from "@/lib/errors";
@@ -14,7 +14,7 @@ import {
   encryptPluginCredentials,
   summarizeCredentials,
 } from "@/lib/model-plugins/credentials";
-import { validateCustomCredentials } from "@/lib/model-plugins/custom-provider";
+import { validateCustomModels } from "@/lib/model-plugins/custom-provider";
 import { resetPluginRegistry } from "@/lib/model-plugins/registry";
 
 export async function POST(request: Request) {
@@ -24,7 +24,7 @@ export async function POST(request: Request) {
   }
   try {
     const body = await request.json();
-    const parsed = customModelSchema.safeParse(body);
+    const parsed = parseCustomProviderInput(body);
     if (!parsed.success) {
       return Response.json(
         { error: "modelPlugins.customInvalid" },
@@ -33,6 +33,7 @@ export async function POST(request: Request) {
     }
     const input = parsed.data;
     const endpoint = normalizeCustomEndpoint(input.endpoint, input.api);
+    const displayName = customProviderDisplayName(input.name, endpoint);
     const providerKey = `custom-${randomUUID()}`;
     const zh = await getTranslations({
       locale: "zh",
@@ -47,60 +48,35 @@ export async function POST(request: Request) {
       "openai-completions": "customApiChat",
       "openai-responses": "customApiResponses",
     } as const;
-    const description = {
+    const apiDescription = {
       en: en(apiLabelKey[input.api]),
       "zh-CN": zh(apiLabelKey[input.api]),
     };
-    const definition: ProviderDefinition = {
-      api: input.api,
-      credentialFields: [
-        {
-          label: { en: "API Key" },
-          required: true,
-          type: "secret-input",
-          variable: "api_key",
-        },
-        {
-          default: endpoint,
-          label: { en: en("customEndpoint"), "zh-CN": zh("customEndpoint") },
-          required: true,
-          type: "text-input",
-          variable: "endpoint_url",
-        },
-      ],
-      defaultBaseUrl: endpoint,
-      description,
-      help: { title: { en: "API" }, url: { en: endpoint } },
-      models: [
-        {
-          features: {
-            reasoning: input.reasoning,
-            streamToolCall: input.toolCall,
-            toolCall: input.toolCall,
-            vision: input.vision,
-          },
-          label: { en: input.modelId },
-          modelId: input.modelId,
-          modelType: "llm",
-          parameterRules: [],
-          properties: {
-            contextSize: input.contextWindow,
-            defaultMaxTokens: effectiveCustomModelMaxTokens(
-              input.api,
-              endpoint,
-              input.modelId,
-              input.maxTokens
-            ),
-            mode: "chat",
-          },
-        },
-      ],
-      name: { en: input.modelId },
-      networkHosts: [new URL(endpoint).hostname],
-      provider: providerKey,
+    const endpointLabel = {
+      en: en("customEndpoint"),
+      "zh-CN": zh("customEndpoint"),
     };
+    const definition = buildCustomProviderDefinition(
+      { ...input, displayName, endpoint },
+      providerKey,
+      { apiDescription, endpointLabel }
+    );
     const credentials = { api_key: input.apiKey, endpoint_url: endpoint };
-    await validateCustomCredentials(definition, credentials);
+    // Every model is probed concurrently; one failure rejects the whole request.
+    const failed = await validateCustomModels(
+      definition,
+      credentials,
+      input.models.map((model) => model.modelId)
+    );
+    if (failed.length > 0) {
+      return Response.json(
+        {
+          error: "modelPlugins.customModelsFailed",
+          params: { models: failed.join(", ") },
+        },
+        { status: 400 }
+      );
+    }
     if (body.testOnly === true) {
       return Response.json({ tested: true });
     }
@@ -111,9 +87,9 @@ export async function POST(request: Request) {
       credentialsConfigured: true,
       defaultModelId: null,
       definition,
-      description: description.en,
-      displayName: input.modelId,
-      enabledModels: [input.modelId],
+      description: apiDescription.en,
+      displayName,
+      enabledModels: input.models.map((model) => model.modelId),
       encryptedCredentials: encryptPluginCredentials(credentials),
       packageId: CUSTOM_MODEL_PACKAGE,
       providerKey,

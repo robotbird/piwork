@@ -92,6 +92,7 @@ export function updatePluginInstallation(
     credentialsConfigured: boolean;
     defaultModelId: string | null;
     definition: Record<string, unknown>;
+    displayName: string;
     enabled: boolean;
     enabledModels: string[];
     encryptedCredentials: string;

@@ -3,42 +3,203 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { createModels } from "@earendil-works/pi-ai";
-import type { ProviderDefinition } from "@piwork/model-provider-sdk";
+import type {
+  ProviderChatModelDefinition,
+  ProviderDefinition,
+} from "@piwork/model-provider-sdk";
 import {
-  customModelSchema,
+  buildCustomProviderDefinition,
+  type CustomModelEntry,
+  customCatalogSchema,
+  customProviderDisplayName,
   effectiveCustomModelMaxTokens,
   normalizeCustomEndpoint,
+  parseCustomProviderInput,
+  reconcileCustomCatalog,
+  syncCustomEndpoint,
 } from "../../../lib/admin/custom-models";
 import {
   createCustomProvider,
   validateCustomCredentials,
+  validateCustomModels,
 } from "../../../lib/model-plugins/custom-provider";
 
-test("custom model validates endpoint and token limits", () => {
+const entry = (
+  overrides: Partial<CustomModelEntry> = {}
+): CustomModelEntry => ({
+  contextWindow: 128_000,
+  label: "",
+  maxTokens: 8192,
+  modelId: "test",
+  reasoning: false,
+  toolCall: true,
+  vision: false,
+  ...overrides,
+});
+
+test("custom providers validate the endpoint, token limits and unique model IDs", () => {
   const input = {
     apiKey: "secret",
     endpoint: "https://example.com/v1/chat/completions",
-    modelId: "test",
+    models: [entry({ contextWindow: undefined, maxTokens: undefined })],
   };
-  assert.equal(customModelSchema.parse(input).contextWindow, 128_000);
+  const parsed = parseCustomProviderInput(input);
+  assert.ok(parsed.success);
+  assert.equal(parsed.data.models[0].contextWindow, 128_000);
+  assert.equal(parsed.data.models[0].maxTokens, 8192);
+  assert.equal(parsed.data.api, "openai-completions");
   for (const endpoint of [
     "file:///tmp/test",
     "https://user:pass@example.com",
     "https://example.com?key=secret",
   ]) {
     assert.equal(
-      customModelSchema.safeParse({ ...input, endpoint }).success,
+      parseCustomProviderInput({ ...input, endpoint }).success,
       false
     );
   }
   assert.equal(
-    customModelSchema.safeParse({ ...input, maxTokens: 200_000 }).success,
+    parseCustomProviderInput({
+      ...input,
+      models: [entry({ maxTokens: 200_000 })],
+    }).success,
+    false
+  );
+  assert.equal(
+    parseCustomProviderInput({ ...input, models: [] }).success,
+    false
+  );
+  assert.equal(
+    parseCustomProviderInput({
+      ...input,
+      models: [entry(), entry({ modelId: "other" })],
+    }).success,
+    true
+  );
+  assert.equal(
+    parseCustomProviderInput({
+      ...input,
+      models: [entry(), entry()],
+    }).success,
+    false
+  );
+  assert.equal(
+    customCatalogSchema.safeParse([entry(), entry()]).success,
     false
   );
   assert.equal(
     normalizeCustomEndpoint(`${input.endpoint}/`),
     "https://example.com/v1"
   );
+});
+
+test("legacy single-model bodies keep working and are named after their model", () => {
+  const parsed = parseCustomProviderInput({
+    apiKey: "secret",
+    endpoint: "https://example.com/v1",
+    maxTokens: 4096,
+    modelId: "gpt-4o",
+    vision: true,
+  });
+  assert.ok(parsed.success);
+  assert.equal(parsed.data.name, "gpt-4o");
+  assert.deepEqual(parsed.data.models, [
+    entry({ maxTokens: 4096, modelId: "gpt-4o", vision: true }),
+  ]);
+  assert.equal(
+    customProviderDisplayName("", "https://token.piwork.net/v1"),
+    "token.piwork.net"
+  );
+  assert.equal(customProviderDisplayName("百炼", "https://x.y/z"), "百炼");
+});
+
+test("provider definitions carry every model and coherent endpoint metadata", () => {
+  const texts = {
+    apiDescription: { en: "Chat" },
+    endpointLabel: { en: "Endpoint" },
+  };
+  const definition = buildCustomProviderDefinition(
+    {
+      api: "openai-responses",
+      apiKey: "secret",
+      displayName: "Gateway",
+      endpoint: "https://gateway.example.com/v1",
+      models: [
+        entry({ label: "Flagship", modelId: "big", toolCall: false }),
+        entry({ modelId: "small", vision: true }),
+      ],
+      name: "Gateway",
+    },
+    "custom-1",
+    texts
+  );
+  assert.deepEqual(
+    definition.models.map((model) => [model.modelId, model.label.en]),
+    [
+      ["big", "Flagship"],
+      ["small", "small"],
+    ]
+  );
+  const [flagship, small] = definition.models as ProviderChatModelDefinition[];
+  assert.equal(flagship.features.toolCall, false);
+  assert.equal(small.features.vision, true);
+  assert.equal(definition.networkHosts[0], "gateway.example.com");
+  assert.equal(
+    definition.credentialFields[1].default,
+    definition.defaultBaseUrl
+  );
+
+  const synced = syncCustomEndpoint(definition, "https://other.example.com/v2");
+  assert.equal(synced.defaultBaseUrl, "https://other.example.com/v2");
+  assert.equal(
+    synced.credentialFields[1].default,
+    "https://other.example.com/v2"
+  );
+  assert.deepEqual(synced.networkHosts, ["other.example.com"]);
+});
+
+test("catalog reconciliation reports additions and drops removed overrides", () => {
+  const texts = {
+    apiDescription: { en: "Chat" },
+    endpointLabel: { en: "Endpoint" },
+  };
+  const base = buildCustomProviderDefinition(
+    {
+      api: "openai-completions",
+      apiKey: "secret",
+      displayName: "Gateway",
+      endpoint: "https://gateway.example.com/v1",
+      models: [entry({ modelId: "keep" }), entry({ modelId: "drop" })],
+      name: "Gateway",
+    },
+    "custom-1",
+    texts
+  );
+  const current = {
+    ...base,
+    contextWindowOverrides: { drop: 32_000, keep: 200_000 },
+  };
+  const result = reconcileCustomCatalog(
+    current,
+    [
+      entry({ contextWindow: 200_000, modelId: "keep" }),
+      entry({ modelId: "new" }),
+    ],
+    "https://gateway.example.com/v1"
+  );
+  assert.deepEqual(result.added, ["new"]);
+  assert.deepEqual(
+    result.definition.models.map((model) => model.modelId),
+    ["keep", "new"]
+  );
+  assert.equal(
+    (result.definition.models[0] as ProviderChatModelDefinition).properties
+      .contextSize,
+    200_000
+  );
+  assert.deepEqual(result.definition.contextWindowOverrides, { keep: 200_000 });
+  assert.equal(result.definition.name.en, "Gateway");
+  assert.equal(result.definition.credentialFields[1].variable, "endpoint_url");
 });
 
 test("BigModel GLM-5.3 caps output separately from its context window", () => {
@@ -153,13 +314,15 @@ test("protocol validation defaults legacy entries and rejects unknown formats", 
     endpoint: "https://example.com",
     modelId: "test",
   };
-  assert.equal(customModelSchema.parse(input).api, "openai-completions");
-  assert.equal(
-    customModelSchema.safeParse({ ...input, api: "unknown" }).success,
-    false
-  );
+  const parse = (value: unknown) => parseCustomProviderInput(value);
+  const parsed = parse(input);
+  assert.ok(parsed.success);
+  assert.equal(parsed.data.api, "openai-completions");
+  assert.equal(parse({ ...input, api: "unknown" }).success, false);
   for (const api of ["anthropic-messages", "openai-responses"] as const) {
-    assert.equal(customModelSchema.parse({ ...input, api }).api, api);
+    const withApi = parse({ ...input, api });
+    assert.ok(withApi.success);
+    assert.equal(withApi.data.api, api);
   }
 });
 
@@ -406,3 +569,97 @@ for (const fixture of protocolFixtures) {
     }
   });
 }
+
+test("tool support is per model and verification reports only failing model IDs", async () => {
+  const requests: { body: Record<string, unknown> }[] = [];
+  const server = createServer(async (req, res) => {
+    let text = "";
+    for await (const chunk of req) {
+      text += chunk;
+    }
+    const body = JSON.parse(text) as Record<string, unknown>;
+    requests.push({ body });
+    if (body.model === "missing") {
+      res.writeHead(404).end('{"error":{"message":"model not found"}}');
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    res.end(
+      'data: {"id":"test","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":null}]}\n\ndata: {"id":"test","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+    );
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const endpoint = `http://127.0.0.1:${address.port}/v1`;
+  const definition = buildCustomProviderDefinition(
+    {
+      api: "openai-completions",
+      apiKey: "test-secret",
+      displayName: "Mixed",
+      endpoint,
+      models: [
+        entry({ modelId: "with-tools" }),
+        entry({ modelId: "no-tools", toolCall: false }),
+        entry({ modelId: "missing" }),
+      ],
+      name: "Mixed",
+    },
+    "custom-test",
+    { apiDescription: { en: "Chat" }, endpointLabel: { en: "Endpoint" } }
+  );
+  const credentials = { api_key: "test-secret", endpoint_url: endpoint };
+  try {
+    const provider = createCustomProvider(
+      definition,
+      credentials,
+      "installation:test"
+    );
+    const models = createModels();
+    models.setProvider(provider);
+    const tools = [
+      {
+        description: "Test tool",
+        name: "test_tool",
+        parameters: { properties: {}, type: "object" },
+      },
+    ];
+    const results = await Promise.all(
+      ["with-tools", "no-tools"].map((modelId) =>
+        models.completeSimple(
+          provider.getModels().find((model) => model.id === modelId) as never,
+          {
+            messages: [{ content: "Hi", role: "user", timestamp: Date.now() }],
+            tools,
+          }
+        )
+      )
+    );
+    for (const result of results) {
+      assert.equal(result.stopReason, "stop");
+    }
+    const sentTools = (modelId: string): unknown =>
+      requests.find(({ body }) => body.model === modelId)?.body.tools;
+    const withTools = sentTools("with-tools");
+    assert.ok(Array.isArray(withTools));
+    assert.equal(withTools.length, 1);
+    assert.equal(sentTools("no-tools"), undefined);
+    assert.deepEqual(
+      await validateCustomModels(definition, credentials, [
+        "with-tools",
+        "no-tools",
+        "missing",
+      ]),
+      ["missing"]
+    );
+    await validateCustomCredentials(definition, credentials, "no-tools");
+    await assert.rejects(
+      validateCustomCredentials(definition, credentials, "missing"),
+      /customConnectionFailed/
+    );
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

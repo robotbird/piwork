@@ -9,6 +9,7 @@ import {
   KeyRoundIcon,
   MoreHorizontalIcon,
   PencilIcon,
+  PlusIcon,
   SearchIcon,
   Settings2Icon,
   ShieldCheckIcon,
@@ -55,6 +56,7 @@ import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import {
+  CUSTOM_MODEL_LIMIT,
   CUSTOM_MODEL_PACKAGE,
   type CustomModelApi,
 } from "@/lib/admin/custom-models";
@@ -67,6 +69,15 @@ import {
 import { cn } from "@/lib/utils";
 import { CustomModelApiField } from "./custom-model-api-field";
 import { CustomModelDialog } from "./custom-model-dialog";
+import {
+  type CustomModelEntryDraft,
+  CustomModelEntryFields,
+  catalogEntryFromDraft,
+  customCatalogIssue,
+  customEntryDraftFromCatalog,
+  emptyCustomModelEntry,
+  serializeCustomEntry,
+} from "./custom-model-entry-fields";
 
 type CredentialValues = Record<string, string>;
 
@@ -78,11 +89,13 @@ async function requestJson(url: string, init?: RequestInit) {
     });
     const body = (await response.json().catch(() => null)) as {
       error?: string;
+      params?: Record<string, string | number>;
     } | null;
     return response.ok
       ? { data: body }
       : {
           error: body?.error ?? "admin.somethingWentWrongTryAgainLater",
+          params: body?.params,
         };
   } catch {
     return { error: "admin.networkErrorTryAgainLater" };
@@ -283,7 +296,7 @@ function InstallDialog({
     });
     setInstalling(false);
     if (result.error) {
-      toast.error(t(result.error));
+      toast.error(t(result.error, result.params));
       return;
     }
     toast.success(t("modelPlugins.providerInstalled", { name: item.name }));
@@ -395,6 +408,34 @@ function ConfigureDialog({
     installation?.credentialFields
       .filter((field) => field.required)
       .every((field) => Boolean(credentials[field.variable]?.trim())) ?? false;
+  const isCustom = installation?.packageId === CUSTOM_MODEL_PACKAGE;
+  const [displayName, setDisplayName] = useState(installation?.name ?? "");
+  // Custom providers own their catalog: it is edited here as a draft and
+  // submitted in full, while packaged catalogs are read-only.
+  const [draftModels, setDraftModels] = useState<CustomModelEntryDraft[]>(() =>
+    (installation?.models ?? [])
+      .filter((model) => model.modelType === "llm")
+      .map(customEntryDraftFromCatalog)
+  );
+  const [adding, setAdding] = useState(false);
+  const [addDraft, setAddDraft] = useState<CustomModelEntryDraft>(
+    emptyCustomModelEntry
+  );
+  const [removeTarget, setRemoveTarget] = useState<string | null>(null);
+  const catalogModels = isCustom
+    ? draftModels.map(catalogEntryFromDraft)
+    : (installation?.models ?? []);
+  const draftIssue = isCustom ? customCatalogIssue(draftModels) : null;
+  const addDraftId = addDraft.modelId.trim();
+  const addIssue =
+    customCatalogIssue([addDraft]) ??
+    (draftModels.some((draft) => draft.modelId.trim() === addDraftId)
+      ? {
+          key: "modelPlugins.customModelIdTaken",
+          params: { model: addDraftId },
+        }
+      : null);
+  const canRemove = draftModels.length > 1;
 
   const toggleModel = useCallback((modelId: string, enabled: boolean) => {
     setEnabledModels((current) =>
@@ -406,11 +447,44 @@ function ConfigureDialog({
       setDefaultModelId((current) => (current === modelId ? null : current));
     }
   }, []);
+  const removeModel = useCallback(
+    (modelId: string) => {
+      setDraftModels((current) =>
+        current.filter((draft) => draft.modelId.trim() !== modelId)
+      );
+      toggleModel(modelId, false);
+      setContextWindows((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(([id]) => id !== modelId)
+        )
+      );
+      setEditingContextId((current) => (current === modelId ? null : current));
+      setRemoveTarget(null);
+    },
+    [toggleModel]
+  );
+  const addModel = useCallback(() => {
+    if (addIssue) {
+      return;
+    }
+    const modelId = addDraftId;
+    setDraftModels((current) => [
+      ...current,
+      { ...addDraft, label: addDraft.label.trim(), modelId },
+    ]);
+    toggleModel(modelId, true);
+    setAddDraft(emptyCustomModelEntry());
+    setAdding(false);
+  }, [addDraft, addDraftId, addIssue, toggleModel]);
+  const cancelAdd = useCallback(() => {
+    setAddDraft(emptyCustomModelEntry());
+    setAdding(false);
+  }, []);
   const changeCredential = useCallback((variable: string, value: string) => {
     setCredentials((current) => ({ ...current, [variable]: value }));
   }, []);
   const save = useCallback(async () => {
-    if (!installation || saving) {
+    if (!installation || saving || draftIssue) {
       return;
     }
     setSaving(true);
@@ -421,6 +495,7 @@ function ConfigureDialog({
       )
     );
     const hasCredentials = Object.keys(credentialChanges).length > 0;
+    const nextDisplayName = displayName.trim();
     const result = await requestJson(
       `/api/admin/model-plugins/${installation.id}`,
       {
@@ -428,6 +503,11 @@ function ConfigureDialog({
           ...(installation.packageId === CUSTOM_MODEL_PACKAGE &&
           api !== (installation.api ?? "openai-completions")
             ? { api }
+            : {}),
+          ...(isCustom &&
+          nextDisplayName &&
+          nextDisplayName !== installation.name
+            ? { displayName: nextDisplayName }
             : {}),
           ...(hasCredentials ? { credentials: credentialChanges } : {}),
           ...(Object.keys(contextWindows).length
@@ -442,13 +522,16 @@ function ConfigureDialog({
             : {}),
           defaultModelId,
           enabledModels,
+          ...(isCustom
+            ? { models: draftModels.map(serializeCustomEntry) }
+            : {}),
         }),
         method: "PATCH",
       }
     );
     setSaving(false);
     if (result.error) {
-      return toast.error(t(result.error));
+      return toast.error(t(result.error, result.params));
     }
     toast.success(t("modelPlugins.providerUpdated"));
     onOpenChange(false);
@@ -457,10 +540,14 @@ function ConfigureDialog({
     api,
     credentials,
     contextWindows,
+    displayName,
+    draftIssue,
+    draftModels,
     initialEndpoint,
     defaultModelId,
     enabledModels,
     installation,
+    isCustom,
     onOpenChange,
     onSaved,
     saving,
@@ -468,213 +555,347 @@ function ConfigureDialog({
   ]);
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={installation !== null}>
-      <DialogContent className="flex h-[min(88dvh,800px)] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[960px] flex-col gap-0 overflow-hidden p-0 sm:max-w-[960px]">
-        <DialogHeader className="shrink-0 border-b border-border px-6 py-5 pr-14">
-          <DialogTitle>{installation?.name ?? ""}</DialogTitle>
-          <DialogDescription>
-            {installation?.credentialsConfigured
-              ? installation.credentialReadable === false
-                ? t("modelPlugins.credentialsUnreadableHint")
-                : t("modelPlugins.configuredDescription")
-              : t("modelPlugins.unconfiguredDescription")}
-          </DialogDescription>
-        </DialogHeader>
-        {installation ? (
-          <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto p-6 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] md:overflow-hidden">
-            <section className="min-w-0 md:overflow-y-auto md:pr-2">
-              <h3 className="mb-1 text-sm font-medium">
-                {installation.credentialsConfigured
-                  ? t("modelPlugins.rotateApiKey")
-                  : t("modelPlugins.addApiKey")}
-              </h3>
-              <p className="mb-3 text-xs text-muted-foreground">
-                {installation.credentialsConfigured
-                  ? t("modelPlugins.keepCurrentApiKey")
-                  : t("modelPlugins.apiEndpointProvided")}
-              </p>
-              {installation.defaultBaseUrl &&
-              installation.packageId !== CUSTOM_MODEL_PACKAGE ? (
-                <div className="mb-4 grid gap-2">
-                  <Label htmlFor="plugin-default-endpoint">
-                    {t("modelPlugins.defaultApiEndpoint")}
-                  </Label>
-                  <Input
-                    id="plugin-default-endpoint"
-                    readOnly
-                    tabIndex={-1}
-                    value={installation.defaultBaseUrl}
-                  />
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    {t("modelPlugins.defaultApiEndpointHint")}
-                  </p>
-                </div>
-              ) : null}
-              {installation.packageId === CUSTOM_MODEL_PACKAGE ? (
-                <div className="mb-4">
-                  <CustomModelApiField
-                    disabled={saving}
-                    onChange={setApi}
-                    value={api}
-                  />
-                </div>
-              ) : null}
-              <CredentialFields
-                fields={installation.credentialFields}
-                onChange={changeCredential}
-                values={credentials}
-              />
-            </section>
-            <section className="flex max-h-[44dvh] min-h-0 min-w-0 flex-col md:max-h-none">
-              <h3 className="mb-3 shrink-0 text-sm font-medium">
-                {t("modelPlugins.modelCatalog")}
-              </h3>
-              {contextInvalid ? (
-                <p className="mb-3 text-xs text-destructive" role="alert">
-                  {t("modelPlugins.invalidContextWindow")}
+    <>
+      <Dialog onOpenChange={onOpenChange} open={installation !== null}>
+        <DialogContent className="flex h-[min(88dvh,800px)] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[960px] flex-col gap-0 overflow-hidden p-0 sm:max-w-[960px]">
+          <DialogHeader className="shrink-0 border-b border-border px-6 py-5 pr-14">
+            <DialogTitle>{installation?.name ?? ""}</DialogTitle>
+            <DialogDescription>
+              {installation?.credentialsConfigured
+                ? installation.credentialReadable === false
+                  ? t("modelPlugins.credentialsUnreadableHint")
+                  : isCustom
+                    ? t("modelPlugins.customConfiguredDescription")
+                    : t("modelPlugins.configuredDescription")
+                : t("modelPlugins.unconfiguredDescription")}
+            </DialogDescription>
+          </DialogHeader>
+          {installation ? (
+            <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto p-6 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] md:overflow-hidden">
+              <section className="min-w-0 md:overflow-y-auto md:pr-2">
+                {isCustom ? (
+                  <div className="mb-4 grid gap-2">
+                    <Label htmlFor="provider-display-name">
+                      {t("modelPlugins.customName")}
+                    </Label>
+                    <Input
+                      autoComplete="off"
+                      disabled={saving}
+                      id="provider-display-name"
+                      onChange={(event) => setDisplayName(event.target.value)}
+                      placeholder={t("modelPlugins.customNamePlaceholder")}
+                      value={displayName}
+                    />
+                  </div>
+                ) : null}
+                <h3 className="mb-1 text-sm font-medium">
+                  {installation.credentialsConfigured
+                    ? t("modelPlugins.rotateApiKey")
+                    : t("modelPlugins.addApiKey")}
+                </h3>
+                <p className="mb-3 text-xs text-muted-foreground">
+                  {installation.credentialsConfigured
+                    ? t("modelPlugins.keepCurrentApiKey")
+                    : t("modelPlugins.apiEndpointProvided")}
                 </p>
-              ) : null}
-              <section
-                aria-label={t("modelPlugins.modelCatalog")}
-                className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-border"
-                // biome-ignore lint/a11y/noNoninteractiveTabindex: allow keyboard scrolling even when model switches are disabled
-                tabIndex={0}
-              >
-                {installation.models.map((model) => {
-                  const enabled = enabledModels.includes(model.modelId);
-                  return (
-                    <div
-                      className="group/model-row flex items-center gap-3 border-b border-border/70 px-4 py-3 last:border-b-0"
-                      key={model.modelId}
-                    >
-                      <Switch
-                        aria-label={model.modelId}
-                        checked={enabled}
-                        disabled={!installation.credentialsConfigured}
-                        onCheckedChange={(checked) =>
-                          toggleModel(model.modelId, checked)
-                        }
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium">
-                          {model.label[language === "zh" ? "zh-CN" : "en"] ??
-                            model.label.en}
-                        </p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {model.modelId}
-                          {model.modelType === "llm"
-                            ? ` · ${(Number(contextWindows[model.modelId] ?? model.properties.contextSize)).toLocaleString(language)} ${t("modelPlugins.context")}`
-                            : model.pricing
-                              ? ` · ${model.pricing.output} ${t("modelPlugins.perImage")}`
-                              : ""}
-                        </p>
-                        {model.modelType === "llm" &&
-                        editingContextId === model.modelId ? (
-                          <div className="mt-3 grid gap-1.5">
-                            <Label
-                              className="text-xs"
-                              htmlFor={`context-${model.modelId}`}
-                            >
-                              {t("modelPlugins.customContext")}
-                            </Label>
-                            <Input
-                              disabled={saving}
-                              id={`context-${model.modelId}`}
-                              max={10_000_000}
-                              min={1}
-                              onBlur={() => {
-                                if (!contextInvalid) {
-                                  setEditingContextId(null);
-                                }
-                              }}
-                              onChange={(event) => {
-                                const { value } = event.currentTarget;
-                                setContextWindows((current) => ({
-                                  ...current,
-                                  [model.modelId]: value,
-                                }));
-                              }}
-                              onKeyDown={(event) => {
-                                if (event.key === "Enter") {
-                                  event.preventDefault();
-                                  event.currentTarget.blur();
-                                }
-                              }}
-                              ref={focusContextInput}
-                              type="number"
-                              value={
-                                contextWindows[model.modelId] ??
-                                String(model.properties.contextSize)
-                              }
-                            />
-                          </div>
-                        ) : null}
-                      </div>
-                      {model.modelType === "llm" ? (
-                        <Button
-                          aria-label={t("modelPlugins.editContextWindow", {
-                            model: model.modelId,
-                          })}
-                          className="shrink-0 opacity-0 transition-opacity group-hover/model-row:opacity-100 group-focus-within/model-row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-                          disabled={saving}
-                          onClick={() => setEditingContextId(model.modelId)}
-                          size="icon"
-                          title={t("modelPlugins.editContextWindow", {
-                            model: model.modelId,
-                          })}
-                          variant="ghost"
-                        >
-                          <PencilIcon className="size-3.5" />
-                        </Button>
-                      ) : null}
-                      <Button
-                        disabled={
-                          !installation.credentialsConfigured || !enabled
-                        }
-                        onClick={() => setDefaultModelId(model.modelId)}
-                        size="sm"
-                        variant={
-                          defaultModelId === model.modelId
-                            ? "secondary"
-                            : "ghost"
-                        }
-                      >
-                        {defaultModelId === model.modelId ? (
-                          <CheckIcon className="size-3.5" />
-                        ) : null}
-                        {t("admin.defaultBadge")}
-                      </Button>
-                    </div>
-                  );
-                })}
+                {installation.defaultBaseUrl &&
+                installation.packageId !== CUSTOM_MODEL_PACKAGE ? (
+                  <div className="mb-4 grid gap-2">
+                    <Label htmlFor="plugin-default-endpoint">
+                      {t("modelPlugins.defaultApiEndpoint")}
+                    </Label>
+                    <Input
+                      id="plugin-default-endpoint"
+                      readOnly
+                      tabIndex={-1}
+                      value={installation.defaultBaseUrl}
+                    />
+                    <p className="text-xs leading-5 text-muted-foreground">
+                      {t("modelPlugins.defaultApiEndpointHint")}
+                    </p>
+                  </div>
+                ) : null}
+                {installation.packageId === CUSTOM_MODEL_PACKAGE ? (
+                  <div className="mb-4">
+                    <CustomModelApiField
+                      disabled={saving}
+                      onChange={setApi}
+                      value={api}
+                    />
+                  </div>
+                ) : null}
+                <CredentialFields
+                  fields={installation.credentialFields}
+                  onChange={changeCredential}
+                  values={credentials}
+                />
               </section>
-            </section>
-          </div>
-        ) : null}
-        <DialogFooter className="shrink-0 border-t border-border bg-card px-6 py-4">
-          <Button
-            disabled={saving}
-            onClick={() => onOpenChange(false)}
-            variant="outline"
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button
-            disabled={
-              saving ||
-              contextInvalid ||
-              (!installation?.credentialsConfigured && !hasCredentialInput)
-            }
-            onClick={save}
-          >
-            {saving ? <Spinner /> : null}
-            {installation?.credentialsConfigured
-              ? t("modelPlugins.saveConfiguration")
-              : t("modelPlugins.validateAndSaveApiKey")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+              {/* On small screens the catalog is capped so the credential form stays
+                  reachable; the inline add form releases the cap and lets the dialog body scroll. */}
+              <section
+                className={cn(
+                  "flex min-h-0 min-w-0 flex-col md:max-h-none",
+                  !adding && "max-h-[44dvh]"
+                )}
+              >
+                <h3 className="mb-3 shrink-0 text-sm font-medium">
+                  {t("modelPlugins.modelCatalog")}
+                </h3>
+                {contextInvalid ? (
+                  <p className="mb-3 text-xs text-destructive" role="alert">
+                    {t("modelPlugins.invalidContextWindow")}
+                  </p>
+                ) : null}
+                <section
+                  aria-label={t("modelPlugins.modelCatalog")}
+                  className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-border"
+                  // biome-ignore lint/a11y/noNoninteractiveTabindex: allow keyboard scrolling even when model switches are disabled
+                  tabIndex={0}
+                >
+                  {catalogModels.map((model) => {
+                    const enabled = enabledModels.includes(model.modelId);
+                    return (
+                      <div
+                        className="group/model-row flex items-center gap-3 border-b border-border/70 px-4 py-3 last:border-b-0"
+                        key={model.modelId}
+                      >
+                        <Switch
+                          aria-label={model.modelId}
+                          checked={enabled}
+                          disabled={!installation.credentialsConfigured}
+                          onCheckedChange={(checked) =>
+                            toggleModel(model.modelId, checked)
+                          }
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium">
+                            {model.label[language === "zh" ? "zh-CN" : "en"] ??
+                              model.label.en}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {model.modelId}
+                            {model.modelType === "llm"
+                              ? ` · ${(Number(contextWindows[model.modelId] ?? model.properties.contextSize)).toLocaleString(language)} ${t("modelPlugins.context")}`
+                              : model.pricing
+                                ? ` · ${model.pricing.output} ${t("modelPlugins.perImage")}`
+                                : ""}
+                          </p>
+                          {model.modelType === "llm" &&
+                          editingContextId === model.modelId ? (
+                            <div className="mt-3 grid gap-1.5">
+                              <Label
+                                className="text-xs"
+                                htmlFor={`context-${model.modelId}`}
+                              >
+                                {t("modelPlugins.customContext")}
+                              </Label>
+                              <Input
+                                disabled={saving}
+                                id={`context-${model.modelId}`}
+                                max={10_000_000}
+                                min={1}
+                                onBlur={() => {
+                                  if (!contextInvalid) {
+                                    setEditingContextId(null);
+                                  }
+                                }}
+                                onChange={(event) => {
+                                  const { value } = event.currentTarget;
+                                  setContextWindows((current) => ({
+                                    ...current,
+                                    [model.modelId]: value,
+                                  }));
+                                }}
+                                onKeyDown={(event) => {
+                                  if (event.key === "Enter") {
+                                    event.preventDefault();
+                                    event.currentTarget.blur();
+                                  }
+                                }}
+                                ref={focusContextInput}
+                                type="number"
+                                value={
+                                  contextWindows[model.modelId] ??
+                                  String(model.properties.contextSize)
+                                }
+                              />
+                            </div>
+                          ) : null}
+                        </div>
+                        {model.modelType === "llm" ? (
+                          <Button
+                            aria-label={t("modelPlugins.editContextWindow", {
+                              model: model.modelId,
+                            })}
+                            className="shrink-0 opacity-0 transition-opacity group-hover/model-row:opacity-100 group-focus-within/model-row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+                            disabled={saving}
+                            onClick={() => setEditingContextId(model.modelId)}
+                            size="icon"
+                            title={t("modelPlugins.editContextWindow", {
+                              model: model.modelId,
+                            })}
+                            variant="ghost"
+                          >
+                            <PencilIcon className="size-3.5" />
+                          </Button>
+                        ) : null}
+                        {isCustom ? (
+                          <Button
+                            aria-label={t("modelPlugins.customRemoveModel")}
+                            className="shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/model-row:opacity-100 group-focus-within/model-row:opacity-100 hover:text-destructive focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+                            disabled={saving || !canRemove}
+                            onClick={() => setRemoveTarget(model.modelId)}
+                            size="icon"
+                            title={t("modelPlugins.customRemoveModel")}
+                            variant="ghost"
+                          >
+                            <Trash2Icon className="size-3.5" />
+                          </Button>
+                        ) : null}
+                        <Button
+                          disabled={
+                            !installation.credentialsConfigured || !enabled
+                          }
+                          onClick={() => setDefaultModelId(model.modelId)}
+                          size="sm"
+                          variant={
+                            defaultModelId === model.modelId
+                              ? "secondary"
+                              : "ghost"
+                          }
+                        >
+                          {defaultModelId === model.modelId ? (
+                            <CheckIcon className="size-3.5" />
+                          ) : null}
+                          {t("admin.defaultBadge")}
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </section>
+                {isCustom ? (
+                  <div className="mt-3 grid shrink-0 gap-2">
+                    {adding ? (
+                      <div className="grid gap-3">
+                        <CustomModelEntryFields
+                          disabled={saving}
+                          onChange={setAddDraft}
+                          title={t("modelPlugins.customAddModel")}
+                          value={addDraft}
+                        />
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          {addIssue ? (
+                            <p
+                              className="mr-auto text-xs text-destructive"
+                              role="alert"
+                            >
+                              {t(addIssue.key, addIssue.params)}
+                            </p>
+                          ) : null}
+                          <Button
+                            disabled={saving}
+                            onClick={cancelAdd}
+                            size="sm"
+                            variant="outline"
+                          >
+                            {t("common.cancel")}
+                          </Button>
+                          <Button
+                            disabled={saving || addIssue !== null}
+                            onClick={addModel}
+                            size="sm"
+                          >
+                            {t("modelPlugins.customAddModelAction")}
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <Button
+                          className="w-full border-dashed"
+                          disabled={
+                            saving || draftModels.length >= CUSTOM_MODEL_LIMIT
+                          }
+                          onClick={() => setAdding(true)}
+                          size="sm"
+                          variant="outline"
+                        >
+                          <PlusIcon />
+                          {t("modelPlugins.customAddModel")}
+                        </Button>
+                        {draftIssue ? (
+                          <p className="text-xs text-destructive" role="alert">
+                            {t(draftIssue.key, draftIssue.params)}
+                          </p>
+                        ) : null}
+                      </>
+                    )}
+                  </div>
+                ) : null}
+              </section>
+            </div>
+          ) : null}
+          <DialogFooter className="shrink-0 border-t border-border bg-card px-6 py-4">
+            <Button
+              disabled={saving}
+              onClick={() => onOpenChange(false)}
+              variant="outline"
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              disabled={
+                saving ||
+                adding ||
+                contextInvalid ||
+                draftIssue !== null ||
+                (!installation?.credentialsConfigured && !hasCredentialInput)
+              }
+              onClick={save}
+            >
+              {saving ? <Spinner /> : null}
+              {installation?.credentialsConfigured
+                ? t("modelPlugins.saveConfiguration")
+                : t("modelPlugins.validateAndSaveApiKey")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <AlertDialog
+        onOpenChange={(open) => {
+          if (!open) {
+            setRemoveTarget(null);
+          }
+        }}
+        open={removeTarget !== null}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("modelPlugins.customRemoveModelTitle")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("modelPlugins.customRemoveModelDescription", {
+                model: removeTarget ?? "",
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (removeTarget) {
+                  removeModel(removeTarget);
+                }
+              }}
+              variant="destructive"
+            >
+              {t("common.delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 
@@ -720,7 +941,7 @@ export function ModelsPage({ initialData }: { initialData: ModelPluginsView }) {
       });
       setBusyId(null);
       if (result.error) {
-        toast.error(t(result.error));
+        toast.error(t(result.error, result.params));
         return;
       }
       toast.success(t("modelPlugins.providerUpgraded", { name: item.name }));
@@ -737,7 +958,7 @@ export function ModelsPage({ initialData }: { initialData: ModelPluginsView }) {
       });
       setBusyId(null);
       if (result.error) {
-        return toast.error(t(result.error));
+        return toast.error(t(result.error, result.params));
       }
       await refresh();
     },
@@ -767,7 +988,7 @@ export function ModelsPage({ initialData }: { initialData: ModelPluginsView }) {
       });
       setBusyId(null);
       if (result.error) {
-        toast.error(t(result.error));
+        toast.error(t(result.error, result.params));
         return;
       }
       await refresh();
@@ -785,7 +1006,7 @@ export function ModelsPage({ initialData }: { initialData: ModelPluginsView }) {
     });
     setBusyId(null);
     if (result.error) {
-      return toast.error(t(result.error));
+      return toast.error(t(result.error, result.params));
     }
     toast.success(t("modelPlugins.providerUninstalled", { name: item.name }));
     setDeleteTarget(null);
