@@ -8,7 +8,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { chromium, expect } from "@playwright/test";
+import { chromium, expect, type Locator } from "@playwright/test";
 import tailwindcss from "@tailwindcss/postcss";
 import { build } from "esbuild";
 import postcss from "postcss";
@@ -416,9 +416,9 @@ try {
     timeout: 10_000,
   });
   // 适应窗口：切换到 100%
-  await pptxPanel
-    .getByRole("combobox", { name: "Fit to window" })
-    .selectOption("1");
+  // shadcn Select（非原生 select）：点开再选项
+  await pptxPanel.getByRole("combobox", { name: "Fit to window" }).click();
+  await page.getByRole("option", { name: "100%" }).click();
   await expect
     .poll(() =>
       pptxFrame
@@ -456,9 +456,8 @@ try {
     );
   };
   // 当前是 100%（actual-like）；切回 fit 再测一次
-  await pptxPanel
-    .getByRole("combobox", { name: "Fit to window" })
-    .selectOption("fit");
+  await pptxPanel.getByRole("combobox", { name: "Fit to window" }).click();
+  await page.getByRole("option", { name: "Fit to window" }).click();
   // 等缩略图栏过渡结束 + ResizeObserver 重新适配
   await expect
     .poll(async () => {
@@ -553,6 +552,29 @@ try {
     (await page.getByTestId("shell").locator("> div").first().boundingBox())
       ?.width ?? 0;
   assert.ok(chatWidth >= 319, `聊天区至少保留 320px: ${chatWidth}`);
+  // 面板最窄时顶栏的下载 / 关闭必须完整可见（曾因文件名撑宽把按钮挤出被裁）
+  const boxOf = async (locator: Locator) => {
+    const box = await locator.boundingBox();
+    assert.ok(box, "元素应存在并可测量");
+    return box;
+  };
+  const slotBox = await boxOf(page.getByTestId("artifact-panel-slot"));
+  const closeBox = await boxOf(
+    page.getByRole("button", { name: "Collapse preview panel" })
+  );
+  const dlBox = await boxOf(page.getByRole("button", { name: "Download" }));
+  assert.ok(
+    closeBox.x + closeBox.width <= slotBox.x + slotBox.width + 1,
+    `关闭按钮不得溢出面板: ${closeBox.x + closeBox.width} > ${slotBox.x + slotBox.width}`
+  );
+  assert.ok(
+    dlBox.x >= slotBox.x,
+    `下载按钮不得被裁: ${dlBox.x} < ${slotBox.x}`
+  );
+  await expect(page.getByRole("button", { name: "Download" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Collapse preview panel" })
+  ).toBeVisible();
   // 双击恢复默认（60% 视口）
   await page.evaluate(() =>
     localStorage.removeItem("piwork.artifact-panel.width")

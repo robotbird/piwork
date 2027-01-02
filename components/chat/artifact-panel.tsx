@@ -62,8 +62,10 @@ export function ArtifactPanel({ isMobile }: { isMobile: boolean }) {
       )}
       data-testid="artifact-panel"
     >
-      {/* 单文件模式：顶栏 = 文件 + 查看器名 + 大小 | 下载 · 收起（参考 ChatGPT） */}
-      <div className="flex shrink-0 items-center gap-2 border-b border-border/50 px-3 py-1.5">
+      {/* 单文件模式：顶栏 = 文件 + 查看器名 + 大小 | 下载 · 收起（参考 ChatGPT）。
+          min-w-0 + overflow-hidden 让文件名成为唯一可收缩项：面板拖窄时先裁
+          文件名，右侧按钮组永远可见 */}
+      <div className="flex min-w-0 shrink-0 items-center gap-2 overflow-hidden border-b border-border/50 px-3 py-1.5">
         <FileTypeIcon
           className="size-3.5 shrink-0"
           contentType={current.contentType}

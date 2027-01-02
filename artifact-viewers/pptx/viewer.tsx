@@ -11,6 +11,13 @@ import {
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   ViewerIconButton,
   ViewerNotice,
   ViewerToolbar,
@@ -249,8 +256,7 @@ export default function PptxViewer({
   );
 
   const onFitChange = useCallback(
-    (event: React.ChangeEvent<HTMLSelectElement>) =>
-      selectFit(event.target.value as FitChoice),
+    (value: string) => selectFit(value as FitChoice),
     [selectFit]
   );
 
@@ -292,20 +298,24 @@ export default function PptxViewer({
         >
           <ChevronRight className="size-4" />
         </ViewerIconButton>
-        <select
-          aria-label={t("fitToWindow")}
-          className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground"
-          onChange={onFitChange}
-          value={fitChoice}
-        >
-          <option value="fit">{t("fitToWindow")}</option>
-          <option value="actual">{t("actualSize")}</option>
-          <option value="0.5">50%</option>
-          <option value="0.75">75%</option>
-          <option value="1">100%</option>
-          <option value="1.25">125%</option>
-          <option value="1.5">150%</option>
-        </select>
+        <Select onValueChange={onFitChange} value={fitChoice}>
+          <SelectTrigger
+            aria-label={t("fitToWindow")}
+            className="h-7 gap-1 rounded-full border-border bg-background px-3 text-xs font-medium shadow-none"
+            size="sm"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="fit">{t("fitToWindow")}</SelectItem>
+            <SelectItem value="actual">{t("actualSize")}</SelectItem>
+            <SelectItem value="0.5">50%</SelectItem>
+            <SelectItem value="0.75">75%</SelectItem>
+            <SelectItem value="1">100%</SelectItem>
+            <SelectItem value="1.25">125%</SelectItem>
+            <SelectItem value="1.5">150%</SelectItem>
+          </SelectContent>
+        </Select>
         <ViewerIconButton
           active={presenting}
           label={presenting ? t("exitPresentation") : t("present")}
