@@ -34,6 +34,13 @@ export type ArtifactLoadState =
   | { status: "loaded" }
   | { status: "loading" };
 
+/** 面板宽度（px）。默认 60% 视口，用户拖拽后记住；夹在 [MIN, MAX] 之间 */
+export const PANEL_WIDTH = {
+  default: 960,
+  max: 1600,
+  min: 360,
+} as const;
+
 export type ArtifactPanelState = {
   chatId: string | null;
   /** 当前展示的文件；null = 面板为空 */
@@ -41,6 +48,10 @@ export type ArtifactPanelState = {
   /** 本会话内其他文件上次离开的阅读位置（不含 current） */
   views: Record<string, ViewerViewState>;
   collapsed: boolean;
+  /** 面板宽度（px）；null = 未拖拽过，由 shell 按视口比例决定 */
+  panelWidth: number | null;
+  /** 正在拖拽分隔条：禁用面板宽度过渡，让宽度即时跟随鼠标 */
+  resizing: boolean;
   load: ArtifactLoadState;
   /** 当前活动加载的 requestId；提交结果时必须匹配 */
   requestId: number;
@@ -62,6 +73,9 @@ export type ArtifactPanelAction =
   | { type: "collapse" }
   | { type: "expand" }
   | { type: "close" }
+  | { type: "resizeEnd" }
+  | { type: "resizeStart" }
+  | { persist: boolean; width: number | null; type: "resize" }
   | { view: ViewerViewState; type: "setView" }
   | {
       viewerId: string | undefined;
@@ -73,12 +87,41 @@ export type ArtifactPanelAction =
   | { requestId: number; status: "loaded"; type: "loadEnd" }
   | { type: "reset" };
 
+const WIDTH_STORAGE_KEY = "piwork.artifact-panel.width";
+
+/** 读取用户上次拖拽的宽度；非法/缺失返回 null（不抛错：隐私模式下 localStorage 可能不可用） */
+export function loadStoredPanelWidth(): number | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(WIDTH_STORAGE_KEY);
+    const n = raw === null ? Number.NaN : Number(raw);
+    return Number.isFinite(n) && n >= PANEL_WIDTH.min && n <= PANEL_WIDTH.max
+      ? n
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function storePanelWidth(width: number | null) {
+  try {
+    if (width === null) {
+      globalThis.localStorage?.removeItem(WIDTH_STORAGE_KEY);
+    } else {
+      globalThis.localStorage?.setItem(WIDTH_STORAGE_KEY, String(width));
+    }
+  } catch {
+    // 存储不可用时仅本次会话生效
+  }
+}
+
 export const initialArtifactPanelState: ArtifactPanelState = {
   chatId: null,
   collapsed: false,
   current: null,
   load: { status: "idle" },
+  panelWidth: null,
   requestId: 0,
+  resizing: false,
   views: {},
 };
 
@@ -173,6 +216,21 @@ export function artifactPanelReducer(
             ? { status: "loaded" }
             : { code: action.code, status: "error" },
       };
+    }
+    case "resizeStart":
+      return { ...state, resizing: true };
+    case "resizeEnd":
+      return { ...state, resizing: false };
+    case "resize": {
+      const width =
+        action.width === null
+          ? null
+          : Math.min(Math.max(action.width, PANEL_WIDTH.min), PANEL_WIDTH.max);
+      // 拖拽中 persist=false 只更新内存；松手 / 重置时才写存储
+      if (action.persist) {
+        storePanelWidth(width);
+      }
+      return { ...state, panelWidth: width };
     }
     default:
       return state;

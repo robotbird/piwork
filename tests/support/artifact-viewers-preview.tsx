@@ -1,10 +1,18 @@
 import { NextIntlClientProvider } from "next-intl";
 import { useCallback } from "react";
 import { createRoot } from "react-dom/client";
+import { useWindowSize } from "usehooks-ts";
 import { ArtifactPanel } from "@/components/chat/artifact-panel";
-import { ArtifactPanelProvider, useArtifactPanel } from "@/hooks/use-artifact";
+import { PanelResizeHandle } from "@/components/chat/panel-resize-handle";
+import {
+  ArtifactPanelProvider,
+  useArtifactPanel,
+  useArtifactPanelVisible,
+} from "@/hooks/use-artifact";
+import { PANEL_WIDTH } from "@/lib/artifact-viewers/panel-state";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import en from "../../i18n/messages/en.json";
+import { cn } from "../../lib/utils";
 
 /**
  * Artifact 面板浏览器夹具：真实 Provider + 面板 + 各查看器。
@@ -76,13 +84,58 @@ function Harness() {
           saved: Object.keys(state.views),
         })}
       </output>
-      <div className="openai-chat flex h-dvh w-full">
-        <div className="w-40 shrink-0" />
-        <div className="h-dvh min-w-0 flex-1">
+      {/* 与 components/chat/shell.tsx 相同的分栏结构：聊天区 flex-1 · 把手 · 固定宽度面板 */}
+      <ShellLayout />
+    </>
+  );
+}
+
+function ShellLayout() {
+  const {
+    commitPanelWidth,
+    endPanelResize,
+    previewPanelWidth,
+    resetPanelWidth,
+    startPanelResize,
+    state,
+  } = useArtifactPanel();
+  const visible = useArtifactPanelVisible();
+  const { width: viewportWidth } = useWindowSize();
+  const panelWidthPx =
+    state.panelWidth ??
+    (viewportWidth > 0 ? Math.round(viewportWidth * 0.6) : PANEL_WIDTH.default);
+  return (
+    <div className="openai-chat flex h-dvh w-full" data-testid="shell">
+      <div
+        className="flex min-w-0 flex-1 flex-col bg-sidebar transition-[width] duration-300"
+        style={{ width: visible ? undefined : "100%" }}
+      >
+        <div className="p-4 text-xs text-muted-foreground">chat column</div>
+      </div>
+      {visible && viewportWidth > 0 ? (
+        <PanelResizeHandle
+          onCommit={commitPanelWidth}
+          onPreview={previewPanelWidth}
+          onReset={resetPanelWidth}
+          onResizeEnd={endPanelResize}
+          onResizeStart={startPanelResize}
+          panelWidth={panelWidthPx}
+          viewportWidth={viewportWidth}
+        />
+      ) : null}
+      <div
+        className={cn(
+          "shrink-0 overflow-hidden",
+          !state.resizing && "transition-[width] duration-300"
+        )}
+        data-testid="artifact-panel-slot"
+        style={{ width: visible ? panelWidthPx : 0 }}
+      >
+        <div className="h-dvh">
           <ArtifactPanel isMobile={false} />
         </div>
       </div>
-    </>
+    </div>
   );
 }
 

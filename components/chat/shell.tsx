@@ -2,14 +2,17 @@
 
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useWindowSize } from "usehooks-ts";
 import { usePreferences } from "@/components/preferences-provider";
 import { useSidebar } from "@/components/ui/sidebar";
 import { useActiveChat } from "@/hooks/use-active-chat";
 import {
   ArtifactPanelProvider,
+  useArtifactPanel,
   useArtifactPanelVisible,
   useEnterArtifactChat,
 } from "@/hooks/use-artifact";
+import { PANEL_WIDTH } from "@/lib/artifact-viewers/panel-state";
 import type { Attachment, ChatMessage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ArtifactPanel } from "./artifact-panel";
@@ -23,6 +26,7 @@ import {
 } from "./message-sources";
 import { Messages } from "./messages";
 import { MultimodalInput } from "./multimodal-input";
+import { PanelResizeHandle } from "./panel-resize-handle";
 
 function ChatShellContent() {
   const { t } = usePreferences();
@@ -103,6 +107,20 @@ function ChatShellContent() {
     return () => controller.abort();
   }, [chatId, hasMessages]);
   useEnterArtifactChat(chatId);
+  const {
+    commitPanelWidth,
+    endPanelResize,
+    previewPanelWidth,
+    resetPanelWidth,
+    startPanelResize,
+    state: panelState,
+  } = useArtifactPanel();
+  const { width: viewportWidth } = useWindowSize();
+  // 面板宽度：用户拖拽过用其值，否则视口的 60%；窗口小于 768 时退回默认
+  const panelWidthPx =
+    panelState.panelWidth ??
+    (viewportWidth > 0 ? Math.round(viewportWidth * 0.6) : PANEL_WIDTH.default);
+
   const conversationTitle = useMemo(() => {
     const firstUserMessage = messages.find(
       (message) => message.role === "user"
@@ -188,8 +206,8 @@ function ChatShellContent() {
       <div className="openai-chat flex h-dvh w-full flex-row overflow-hidden">
         <div
           className={cn(
-            "flex min-w-0 flex-col bg-sidebar transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
-            isArtifactVisible ? "w-[40%]" : "w-full"
+            "flex min-w-0 flex-1 flex-col bg-sidebar transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
+            !isArtifactVisible && "w-full"
           )}
         >
           <ChatHeader
@@ -273,17 +291,33 @@ function ChatShellContent() {
         </div>
 
         {!isMobile && !isProjectPageRoute ? (
-          <div
-            className={cn(
-              "shrink-0 transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
-              isArtifactVisible ? "w-[60%]" : "w-0"
-            )}
-            data-testid="artifact-panel-slot"
-          >
-            <div className="h-dvh">
-              <ArtifactPanel isMobile={false} />
+          <>
+            {isArtifactVisible && viewportWidth > 0 ? (
+              <PanelResizeHandle
+                onCommit={commitPanelWidth}
+                onPreview={previewPanelWidth}
+                onReset={resetPanelWidth}
+                onResizeEnd={endPanelResize}
+                onResizeStart={startPanelResize}
+                panelWidth={panelWidthPx}
+                viewportWidth={viewportWidth}
+              />
+            ) : null}
+            <div
+              className={cn(
+                "shrink-0 overflow-hidden",
+                // 拖拽中不做宽度过渡：否则视觉滞后于鼠标、boundingBox 读到过渡中间值
+                !panelState.resizing &&
+                  "transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
+              )}
+              data-testid="artifact-panel-slot"
+              style={{ width: isArtifactVisible ? panelWidthPx : 0 }}
+            >
+              <div className="h-dvh">
+                <ArtifactPanel isMobile={false} />
+              </div>
             </div>
-          </div>
+          </>
         ) : null}
         {sourcesSelection && activeMessageId ? (
           <MessageSourcesPanel

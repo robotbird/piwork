@@ -17,6 +17,7 @@ import {
   type ArtifactTab,
   artifactPanelReducer,
   initialArtifactPanelState,
+  loadStoredPanelWidth,
 } from "@/lib/artifact-viewers/panel-state";
 
 /**
@@ -35,16 +36,24 @@ export type ArtifactPanelApi = {
   collapse: () => void;
   expand: () => void;
   setView: (view: ViewerViewState) => void;
+  /** 拖拽中实时预览（不持久化） */
+  previewPanelWidth: (width: number) => void;
+  /** 松手提交（持久化） */
+  commitPanelWidth: (width: number) => void;
+  /** 恢复默认宽度 */
+  resetPanelWidth: () => void;
+  startPanelResize: () => void;
+  endPanelResize: () => void;
   dispatch: Dispatch<ArtifactPanelAction>;
 };
 
 const ArtifactPanelContext = createContext<ArtifactPanelApi | null>(null);
 
 export function ArtifactPanelProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(
-    artifactPanelReducer,
-    initialArtifactPanelState
-  );
+  const [state, dispatch] = useReducer(artifactPanelReducer, {
+    ...initialArtifactPanelState,
+    panelWidth: loadStoredPanelWidth(),
+  });
 
   // 所有动作只依赖稳定的 dispatch：回调身份不随 state 变化，否则查看器里
   // 依赖 onViewChange 的 effect 会在每次位置回报后重跑（无限循环）。
@@ -53,11 +62,19 @@ export function ArtifactPanelProvider({ children }: { children: ReactNode }) {
     () => ({
       close: () => dispatch({ type: "close" }),
       collapse: () => dispatch({ type: "collapse" }),
+      commitPanelWidth: (width: number) =>
+        dispatch({ persist: true, type: "resize", width }),
+      endPanelResize: () => dispatch({ type: "resizeEnd" }),
       expand: () => dispatch({ type: "expand" }),
       open: (
         input: Omit<Extract<ArtifactPanelAction, { type: "open" }>, "type">
       ) => dispatch({ ...input, type: "open" }),
+      previewPanelWidth: (width: number) =>
+        dispatch({ persist: false, type: "resize", width }),
+      resetPanelWidth: () =>
+        dispatch({ persist: true, type: "resize", width: null }),
       setView: (view: ViewerViewState) => dispatch({ type: "setView", view }),
+      startPanelResize: () => dispatch({ type: "resizeStart" }),
     }),
     [dispatch]
   );

@@ -1383,6 +1383,7 @@
       "pdf": "PDF",
       "pptx": "Presentation",
       "text": "Text",
+    "resizePanel": "Resize preview panel",
       "xlsx": "Spreadsheet"
     }
   },

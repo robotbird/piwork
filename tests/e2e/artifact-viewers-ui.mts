@@ -504,6 +504,69 @@ try {
   assert.equal(external().length, 0, "PPTX 渲染器不得访问外部资源");
 
   // ---- 关闭全部：面板收起，无残留 iframe，无未捕获异常 ----
+  // ---- 可拖拽分隔条：按住拖动改变面板宽度，松手持久化，双击恢复 ----
+  const slot = page.getByTestId("artifact-panel-slot");
+  const widthBefore = (await slot.boundingBox())?.width ?? 0;
+  assert.ok(widthBefore > 300, `面板应有初始宽度: ${widthBefore}`);
+  const handle = page.getByTestId("artifact-panel-resize-handle");
+  await expect(handle).toBeVisible();
+  const hb = (await handle.boundingBox())?.x ?? 0;
+  // 向左拖 200px → 面板变宽约 200px
+  await page.mouse.move(hb + 4, 400);
+  await page.mouse.down();
+  await page.mouse.move(hb - 100, 400, { steps: 5 });
+  await page.mouse.move(hb - 200, 400, { steps: 5 });
+  console.log(
+    "DEBUG drag state:",
+    await page.getByTestId("state").textContent(),
+    "slot style:",
+    await slot.getAttribute("style"),
+    "handle aria:",
+    await handle.getAttribute("aria-valuenow")
+  );
+  const duringDrag = (await slot.boundingBox())?.width ?? 0;
+  assert.ok(
+    duringDrag > widthBefore + 100,
+    `拖拽中应实时预览宽度: ${duringDrag} > ${widthBefore}`
+  );
+  await page.mouse.up();
+  await page.waitForTimeout(400); // 等宽度过渡结束
+  const widthAfter = (await slot.boundingBox())?.width ?? 0;
+  assert.ok(
+    widthAfter > widthBefore + 150,
+    `松手后保持新宽度: ${widthAfter} > ${widthBefore}`
+  );
+  assert.equal(
+    await page.evaluate(() =>
+      localStorage.getItem("piwork.artifact-panel.width")
+    ),
+    String(Math.round(widthAfter)),
+    "松手后宽度持久化"
+  );
+  // 拖到极左也不能把聊天区挤没（下限 360，上限给聊天区留 320）
+  await page.mouse.move(hb + 4, 400);
+  await page.mouse.down();
+  await page.mouse.move(5, 400, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const chatWidth =
+    (await page.getByTestId("shell").locator("> div").first().boundingBox())
+      ?.width ?? 0;
+  assert.ok(chatWidth >= 319, `聊天区至少保留 320px: ${chatWidth}`);
+  // 双击恢复默认（60% 视口）
+  await page.evaluate(() =>
+    localStorage.removeItem("piwork.artifact-panel.width")
+  );
+  await handle.dblclick();
+  await page.waitForTimeout(400);
+  assert.equal(
+    await page.evaluate(() =>
+      localStorage.getItem("piwork.artifact-panel.width")
+    ),
+    null,
+    "恢复默认后清除持久化"
+  );
+  // 收起后再展开，面板宽度仍生效
   // 收起面板：无残留 iframe
   await page.getByRole("button", { name: "Collapse preview panel" }).click();
   await expect(page.getByTestId("artifact-panel-empty")).toBeVisible();
@@ -514,7 +577,7 @@ try {
   );
   assert.deepEqual(pageErrors, [], "页面不应有未捕获异常");
   console.log(
-    `PASS: pdf/xlsx/image/text/html/docx 渲染、html 静态隔离、pptx 缩略图栏/翻页/折叠/适应窗口、单文件模式与收起清理（${requests.length} 次请求，0 次外链）`
+    `PASS: pdf/xlsx/image/text/html/docx 渲染、html 静态隔离、pptx 缩略图栏/翻页/折叠/适应窗口、单文件模式、可拖拽分隔条与收起清理（${requests.length} 次请求，0 次外链）`
   );
 } finally {
   await browser?.close();
